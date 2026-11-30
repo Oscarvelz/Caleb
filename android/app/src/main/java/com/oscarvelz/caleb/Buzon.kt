@@ -20,49 +20,65 @@ object Buzon {
     private fun dir(base: File): File = File(base, "buzon").apply { mkdirs() }
     private fun logFile(base: File): File = File(dir(base), "bitacora.txt")
     private fun fileFor(base: File, id: String): File = File(dir(base), "lectura-$id.json")
+    private fun fileFor(base: File, kind: String, id: String): File = File(dir(base), "$kind-$id.json")
 
     /** Escribe la lectura de forma atómica (temporal + rename). Devuelve el id. */
-    fun escribir(base: File, json: String): String {
+    fun escribir(base: File, json: String): String = escribir(base, json, "lectura")
+
+    /** Escribe un paquete de una clase ("lectura", "resultado") en el buzón. */
+    fun escribir(base: File, json: String, kind: String): String {
         val id = System.currentTimeMillis().toString()
-        val tmp = File(dir(base), "lectura-$id.tmp")
+        val tmp = File(dir(base), "$kind-$id.tmp")
         tmp.writeText(json)
-        tmp.renameTo(fileFor(base, id))
-        anotar(base, "shell: lectura $id escrita en el buzón, ${json.length} caracteres")
+        tmp.renameTo(fileFor(base, kind, id))
+        anotar(base, "shell: $kind $id escrito en el buzón, ${json.length} caracteres")
         return id
     }
 
     /** "id:pedazos,id:pedazos" de las lecturas esperando recogida. */
-    fun listar(base: File): String {
+    fun listar(base: File): String = listar(base, "lectura")
+
+    /** "id:pedazos,id:pedazos" de los paquetes de una clase esperando recogida. */
+    fun listar(base: File, kind: String): String {
         val out = StringBuilder()
-        dir(base).listFiles { f -> f.name.startsWith("lectura-") && f.name.endsWith(".json") }
+        dir(base).listFiles { f -> f.name.startsWith("$kind-") && f.name.endsWith(".json") }
             ?.sortedBy { it.name }
             ?.forEach { f ->
-                val id = f.name.removePrefix("lectura-").removeSuffix(".json")
+                val id = f.name.removePrefix("$kind-").removeSuffix(".json")
                 val chars = try { f.length() } catch (_: Exception) { 0L }
-                // El largo en caracteres no es el largo en bytes; la página cuenta
-                // pedazos por caracteres, así que el conteo se hace al leer.
-                val n = contarPedazos(base, id)
+                val n = contarPedazos(base, kind, id)
                 if (out.isNotEmpty()) out.append(",")
                 out.append(id).append(":").append(n).append(":").append(chars)
             }
         return out.toString()
     }
 
-    private fun contarPedazos(base: File, id: String): Int {
-        val f = fileFor(base, id)
+    private fun contarPedazos(base: File, id: String): Int = contarPedazos(base, "lectura", id)
+
+    private fun contarPedazos(base: File, kind: String, id: String): Int {
+        val f = fileFor(base, kind, id)
         if (!f.exists()) return 0
         val len = f.readText().length
         return if (len == 0) 0 else (len + PEDAZO - 1) / PEDAZO
     }
 
     /** Pedazo i (en caracteres) de la lectura id; "" si no existe. */
-    fun pedazo(base: File, id: String, i: Int): String {
-        val f = fileFor(base, id)
+    fun pedazo(base: File, id: String, i: Int): String = pedazo(base, "lectura", id, i)
+
+    /** Pedazo i (en caracteres) del paquete kind/id; "" si no existe. */
+    fun pedazo(base: File, kind: String, id: String, i: Int): String {
+        val f = fileFor(base, kind, id)
         if (!f.exists()) return ""
         val text = f.readText()
         val from = i * PEDAZO
         if (from >= text.length) return ""
         return text.substring(from, minOf(from + PEDAZO, text.length))
+    }
+
+    /** El contenido entero de un paquete chico (un resultado); "" si no existe. */
+    fun contenido(base: File, kind: String, id: String): String {
+        val f = fileFor(base, kind, id)
+        return if (!f.exists()) "" else try { f.readText() } catch (_: Exception) { "" }
     }
 
     /** Largo en caracteres de la lectura id; -1 si no existe. */
@@ -72,16 +88,19 @@ object Buzon {
     }
 
     /** La página confirma que guardó el paquete: solo con el largo exacto se borra. */
-    fun acuse(base: File, id: String, largoDeclarado: Int): Boolean {
-        val f = fileFor(base, id)
-        if (!f.exists()) { anotar(base, "shell: acuse de $id pero el archivo ya no está"); return false }
+    fun acuse(base: File, id: String, largoDeclarado: Int): Boolean = acuse(base, "lectura", id, largoDeclarado)
+
+    /** Acuse de un paquete de cualquier clase: solo con el largo exacto se borra. */
+    fun acuse(base: File, kind: String, id: String, largoDeclarado: Int): Boolean {
+        val f = fileFor(base, kind, id)
+        if (!f.exists()) { anotar(base, "shell: acuse de $kind $id pero el archivo ya no está"); return false }
         val real = f.readText().length
         return if (real == largoDeclarado) {
             f.delete()
-            anotar(base, "shell: acuse de $id correcto ($real caracteres); archivo borrado")
+            anotar(base, "shell: acuse de $kind $id correcto ($real caracteres); archivo borrado")
             true
         } else {
-            anotar(base, "shell: acuse de $id con largo $largoDeclarado pero el archivo tiene $real; no se borra")
+            anotar(base, "shell: acuse de $kind $id con largo $largoDeclarado pero el archivo tiene $real; no se borra")
             false
         }
     }

@@ -58,6 +58,13 @@ class BuzonTest {
         assertTrue("el acuse con el largo exacto borra", Buzon.acuse(ctx.filesDir, id, payload.length))
         assertFalse("el archivo ya no está tras el acuse bueno", File(ctx.filesDir, "buzon/lectura-$id.json").exists())
         assertTrue("la bitácora cuenta los pasos", Buzon.bitacora(ctx.filesDir).contains("lectura $id escrita"))
+        // Los resultados de acciones viajan por el mismo buzón, con su clase.
+        val res = "{\"type\":\"unfollow\",\"username\":\"seguido_1\",\"ok\":true,\"detail\":\"ok\"}"
+        val rid = Buzon.escribir(ctx.filesDir, res, "resultado")
+        assertTrue("la lista de resultados nombra el paquete", Buzon.listar(ctx.filesDir, "resultado").startsWith("$rid:"))
+        assertEquals("el resultado se lee entero", res, Buzon.contenido(ctx.filesDir, "resultado", rid))
+        assertTrue("el acuse del resultado borra", Buzon.acuse(ctx.filesDir, "resultado", rid, res.length))
+        assertFalse("el resultado ya no está", File(ctx.filesDir, "buzon/resultado-$rid.json").exists())
     }
 
     @Test
@@ -105,6 +112,29 @@ class BuzonTest {
                 snaps = crudo.get()?.trim('"')?.toIntOrNull() ?: -1
             }
             assertTrue("la página no guardó la foto (snapshots=$snaps, crudo=${crudo.get()})", snaps >= 1)
+            // Dejar de seguir: un resultado falso en el buzón debe quitar a la
+            // persona de los seguidos de la última foto (300 → 299).
+            val resJson = "{\"type\":\"unfollow\",\"username\":\"seguido_1\",\"ok\":true,\"detail\":\"ok\"}"
+            val rid = Buzon.escribir(ctx.filesDir, resJson, "resultado")
+            val resFile = File(ctx.filesDir, "buzon/resultado-$rid.json")
+            val limite2 = System.currentTimeMillis() + 60_000
+            var aplicado = false
+            while (System.currentTimeMillis() < limite2 && !aplicado) {
+                if (!resFile.exists()) {
+                    sc.onActivity { a -> a.runOnUiThread { a.web.loadUrl("https://oscarvelz.github.io/Caleb/") } }
+                    Thread.sleep(2500)
+                    val crudo2 = java.util.concurrent.atomic.AtomicReference<String?>(null)
+                    sc.onActivity { a ->
+                        a.web.evaluateJavascript(
+                            "(function(){try{var s=JSON.parse(localStorage.getItem('caleb.v1')||'null');var n=s&&s.snapshots.length?s.snapshots[s.snapshots.length-1]:null;return n?String((n.following||[]).length):'-1'}catch(e){return 'ERR'}})()"
+                        ) { r -> crudo2.set(r) }
+                    }
+                    Thread.sleep(1500)
+                    aplicado = (crudo2.get()?.trim('"')?.toIntOrNull() ?: -1) == 299
+                }
+                if (!aplicado) Thread.sleep(1500)
+            }
+            assertTrue("el resultado de dejar de seguir no se aplicó (seguidos != 299)", aplicado)
         }
     }
 }

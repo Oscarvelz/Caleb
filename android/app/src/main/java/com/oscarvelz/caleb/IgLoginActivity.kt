@@ -36,14 +36,24 @@ class IgLoginActivity : Activity() {
         const val EXTRA_PATH = "igpath"
         private const val LOGIN_URL = "https://www.instagram.com/accounts/login/"
         @Volatile var pendingCheckLost: String = ""
+        /** Si trae un nombre, esta pantalla corre en modo «dejar de seguir». */
+        @Volatile var pendingUnfollow: String = ""
     }
+
+    private val unfollowTarget: String = pendingUnfollow
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        // El objetivo ya quedó capturado en unfollowTarget al crearse la pantalla;
+        // el pendiente se limpia para que una lectura normal no lo herede.
+        pendingUnfollow = ""
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F7F3EC")) }
 
         val title = TextView(this).apply {
-            text = "Entra a tu Instagram. Tu contraseña solo la recibe Instagram; esta app no la ve ni la guarda."
+            text = if (unfollowTarget.isNotBlank())
+                "Dejar de seguir a @$unfollowTarget desde tu Instagram. Tu contraseña solo la recibe Instagram; esta app no la ve ni la guarda."
+            else
+                "Entra a tu Instagram. Tu contraseña solo la recibe Instagram; esta app no la ve ni la guarda."
             setPadding(40, 36, 40, 20); textSize = 15f; setTextColor(Color.parseColor("#211D1F"))
         }
         root.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -58,14 +68,14 @@ class IgLoginActivity : Activity() {
 
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(24, 8, 24, 36) }
         val cancel = Button(this).apply { text = "Cancelar" }
-        val read = Button(this).apply { text = "Ya entré: leer mis seguidores" }
+        val read = Button(this).apply { text = if (unfollowTarget.isNotBlank()) "Ya entré: dejar de seguir a @$unfollowTarget" else "Ya entré: leer mis seguidores" }
         bar.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(read, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
 
         cancel.setOnClickListener { setResult(RESULT_CANCELED); finish() }
-        read.setOnClickListener { if (!reading) startRead() }
+        read.setOnClickListener { if (!reading) { if (unfollowTarget.isNotBlank()) startUnfollow() else startRead() } }
 
         web.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true
@@ -121,7 +131,49 @@ class IgLoginActivity : Activity() {
         web.evaluateJavascript(js, null)
     }
 
+    private fun startUnfollow() {
+        val raw = CookieManager.getInstance().getCookie("https://www.instagram.com") ?: ""
+        var csrf = ""
+        var logged = false
+        for (part in raw.split(";")) {
+            val kv = part.trim().split("=", limit = 2)
+            if (kv.size == 2) {
+                if (kv[0] == "csrftoken") csrf = kv[1]
+                if (kv[0] == "ds_user_id") logged = true
+            }
+        }
+        if (!logged) {
+            status.text = "Todavía no se ve tu sesión. Termina de entrar a Instagram y vuelve a tocar el botón."
+            return
+        }
+        reading = true
+        status.text = "Dejando de seguir a @$unfollowTarget con tu sesión…"
+        Buzon.anotar(filesDir, "shell: dejar de seguir a @$unfollowTarget: guion lanzado")
+        val js = UNFOLLOW_JS
+            .replace("__TARGET__", unfollowTarget)
+            .replace("__CSRF__", csrf)
+        web.evaluateJavascript(js, null)
+    }
+
     inner class IgBridge {
+        @JavascriptInterface fun onResult(json: String) {
+            runOnUiThread {
+                reading = false
+                // El resultado vuelve por el mismo buzón, como paquete «resultado»:
+                // la página lo recoge, actualiza su lista y acusa recibo.
+                try { Buzon.escribir(filesDir, json, "resultado") }
+                catch (e: Exception) { Buzon.anotar(filesDir, "shell: ERROR escribiendo el resultado en el buzón: ${e.message}") }
+                val ok = try { org.json.JSONObject(json).optBoolean("ok") } catch (e: Exception) { false }
+                setResult(RESULT_OK, Intent())
+                Toast.makeText(
+                    this@IgLoginActivity,
+                    if (ok) "Dejaste de seguir a @$unfollowTarget." else "No se pudo dejar de seguir a @$unfollowTarget.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                finish()
+            }
+        }
+
         @JavascriptInterface fun onData(json: String) {
             runOnUiThread {
                 reading = false
@@ -147,6 +199,7 @@ class IgLoginActivity : Activity() {
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
+
 
     override fun onPause() {
         super.onPause()
@@ -232,6 +285,30 @@ private const val READER_JS = """
     window.IgBridge.onData(JSON.stringify({username: username, followers: followers, following: following, deactivated: gone, stillThere: stillThere, interactions: interactions}));
   } catch (e) {
     window.IgBridge.onError(String((e && e.message) || e));
+  }
+})()
+"""
+
+/* El guion de dejar de seguir: corre en la página de Instagram, con la sesión de
+   la persona. Busca el id de la cuenta indicada y manda la misma petición que
+   manda el botón «Dejar de seguir» de la propia web de Instagram. El resultado
+   vuelve por IgBridge.onResult y de ahí al buzón, como las lecturas. */
+private const val UNFOLLOW_JS = """
+(async () => {
+  const target = '__TARGET__';
+  const H = {'x-ig-app-id':'936619743392459', 'x-csrftoken':'__CSRF__'};
+  try {
+    const infoRes = await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username=' + encodeURIComponent(target), {credentials:'include', headers:H});
+    if (!infoRes.ok) throw new Error('HTTP ' + infoRes.status + ' buscando la cuenta');
+    const info = await infoRes.json();
+    const user = (info.data || {}).user || {};
+    if (!user.id) throw new Error('la cuenta no devolvió su id');
+    const r = await fetch('https://www.instagram.com/api/v1/friendships/' + user.id + '/destroy/', {method:'POST', credentials:'include', headers:H});
+    let ok = false, detail = 'HTTP ' + r.status;
+    try { const j = await r.json(); ok = (j.status === 'ok'); detail = j.status || detail; } catch (e) {}
+    window.IgBridge.onResult(JSON.stringify({type:'unfollow', username: target, ok: ok, detail: detail}));
+  } catch (e) {
+    window.IgBridge.onResult(JSON.stringify({type:'unfollow', username: target, ok: false, detail: String((e && e.message) || e)}));
   }
 })()
 """

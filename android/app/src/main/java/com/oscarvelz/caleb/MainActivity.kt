@@ -232,6 +232,21 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun acuse(id: String, largo: Int): Boolean = Buzon.acuse(filesDir, id, largo)
 
+        @JavascriptInterface fun unfollow(username: String) {
+            if (!trusted) return
+            val name = username.trim().lowercase()
+            if (name.isBlank()) return
+            IgLoginActivity.pendingUnfollow = name
+            Buzon.anotar(filesDir, "shell: la página pidió dejar de seguir a @$name")
+            runOnUiThread { startActivityForResult(Intent(this@MainActivity, IgLoginActivity::class.java), RQ_IG) }
+        }
+
+        @JavascriptInterface fun resultados(): String = Buzon.listar(filesDir, "resultado")
+
+        @JavascriptInterface fun resultado(id: String): String = Buzon.contenido(filesDir, "resultado", id)
+
+        @JavascriptInterface fun acuseResultado(id: String, largo: Int): Boolean = Buzon.acuse(filesDir, "resultado", id, largo)
+
         @JavascriptInterface fun anotar(texto: String) { Buzon.anotar(filesDir, "página: $texto") }
 
         @JavascriptInterface fun bitacora(): String = Buzon.bitacora(filesDir)

@@ -41,6 +41,9 @@
   .avatar img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover}
   .person .u{font-weight:600} .person .n{color:var(--muted); font-size:13px}
   a.person{text-decoration:none; color:inherit}
+  .person .plink{display:flex; align-items:center; gap:12px; text-decoration:none; color:inherit; flex:1; min-width:0}
+  .unfollow{flex:none; background:var(--tint); border:1px solid var(--tint-border); color:var(--brass); border-radius:999px; padding:7px 12px; font-size:13px; font-weight:600; cursor:pointer}
+  .unfollow.armed{background:#8A2A24; border-color:#8A2A24; color:#F7F3EC}
   .seg{display:flex; gap:0; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:4px; margin-bottom:12px; box-shadow:var(--shadow)}
   .seg button{background:transparent; color:var(--muted); padding:9px 10px; border-radius:10px; font-size:14px}
   .seg button.on{background:var(--pine); color:#F7F3EC; font-weight:600}
@@ -255,8 +258,29 @@ function personRow(u, note){
   var avatar = pic
     ? '<div class="avatar"><span>'+initial+'</span><img src="'+escapeHtml(pic)+'" alt="" loading="lazy" onerror="this.remove()"></div>'
     : '<div class="avatar">'+initial+'</div>';
-  return '<a class="person" href="https://www.instagram.com/'+encodeURIComponent(u.username)+'/" target="_blank" rel="noopener">'+avatar+'<div><div class="u">'+escapeHtml(u.username)+'</div>'+(full?'<div class="n">'+escapeHtml(full)+'</div>':"")+(note?'<div class="n">'+escapeHtml(note)+'</div>':"")+'</div></a>';
+  /* Dejar de seguir desde la app: solo si la persona está entre los que sigues
+     en la última foto y hay shell. El botón pide dos toques (el segundo confirma)
+     y la acción la hace la pantalla de Instagram con tu sesión; el resultado
+     vuelve por el buzón y esta lista se actualiza sola. */
+  var snap=lastSnap();
+  var sigues = !!(snap && snap.following && snap.following.some(function(f){ return f.username===u.username; }));
+  var btn = (sigues && window.CalebNative && window.CalebNative.unfollow)
+    ? '<button class="unfollow" data-user="'+escapeHtml(u.username)+'">Dejar de seguir</button>' : '';
+  return '<div class="person"><a class="plink" href="https://www.instagram.com/'+encodeURIComponent(u.username)+'/" target="_blank" rel="noopener">'+avatar+'<div><div class="u">'+escapeHtml(u.username)+'</div>'+(full?'<div class="n">'+escapeHtml(full)+'</div>':"")+(note?'<div class="n">'+escapeHtml(note)+'</div>':"")+'</div></a>'+btn+'</div>';
 }
+document.addEventListener("click", function(e){
+  var b = e.target && e.target.closest ? e.target.closest(".unfollow") : null;
+  if(!b) return;
+  e.preventDefault();
+  var user=b.getAttribute("data-user"); if(!user) return;
+  if(b.dataset.armed){
+    b.textContent="Abriendo tu Instagram…"; b.disabled=true;
+    try{ window.CalebNative.unfollow(user); }catch(err){ toast("No se pudo abrir la pantalla de Instagram."); b.disabled=false; b.textContent="Dejar de seguir"; delete b.dataset.armed; b.classList.remove("armed"); }
+  } else {
+    b.dataset.armed="1"; b.classList.add("armed"); b.textContent="¿Seguro? Toca otra vez";
+    setTimeout(function(){ if(b.isConnected && b.dataset.armed && !b.disabled){ delete b.dataset.armed; b.classList.remove("armed"); b.textContent="Dejar de seguir"; } }, 3500);
+  }
+});
 function fmtDate(iso){ try { return new Date(iso).toLocaleDateString(); } catch(e){ return ""; } }
 function sinceNote(u, isFirst){
   var p=state.people[u.username]; if(!p) return "";
@@ -295,7 +319,7 @@ function render(){
     document.getElementById("picStat").textContent = "Última foto guardada: "+totalPeople+" personas; con foto de perfil en el libro: "+withPic+".";
   } else document.getElementById("picStat").textContent = "";
   if(__diagArr.length) document.getElementById("diagStat").textContent = "Diagnóstico: " + __diagArr.join(" · ");
-  document.getElementById("verStat").textContent = "Caleb web 1.3.1" + (window.CalebNative && window.CalebNative.version ? " · app "+window.CalebNative.version() : " · navegador");
+  document.getElementById("verStat").textContent = "Caleb web 1.4.0" + (window.CalebNative && window.CalebNative.version ? " · app "+window.CalebNative.version() : " · navegador");
   muestraBitacora();
   document.getElementById("lostList").innerHTML = d ? (lostReal.length? lostReal.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie te ha dejado de seguir desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
   document.getElementById("goneList").innerHTML = lostGone.length? lostGone.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie por ahora.</div>';
@@ -439,9 +463,39 @@ async function recogeBuzon(){
     }
   } finally { __recogiendo=false; muestraBitacora(); }
 }
-setInterval(recogeBuzon, 2000);
-document.addEventListener("visibilitychange", function(){ if(!document.hidden) recogeBuzon(); });
-anotar("página cargada (web 1.3.1)");
+/* Los resultados de acciones (dejar de seguir) vuelven por el mismo buzón,
+   como paquetes «resultado»: se recogen, se aplica el cambio a la última foto
+   y se acusa recibo. */
+function recogeResultados(){
+  if(!native || !native.resultados) return;
+  var lista=""; try{ lista=native.resultados()||""; }catch(e){ return; }
+  if(!lista) return;
+  lista.split(",").forEach(function(ent){
+    var id=ent.split(":")[0]; if(!id) return;
+    var txt=""; try{ txt=native.resultado(id)||""; }catch(e){}
+    if(!txt) return;
+    try{
+      var r=JSON.parse(txt);
+      if(r.type==="unfollow"){
+        if(r.ok){
+          var snap=lastSnap();
+          if(snap && snap.following) snap.following = snap.following.filter(function(f){ return f.username!==r.username; });
+          try{ save(); }catch(e){}
+          render();
+          toast("Dejaste de seguir a @"+r.username+".");
+          anotar("resultado aplicado: dejaste de seguir a @"+r.username);
+        } else {
+          toast("No se pudo dejar de seguir a @"+r.username+" ("+(r.detail||"sin detalle")+").");
+          anotar("resultado: NO se pudo dejar de seguir a @"+r.username+": "+(r.detail||""));
+        }
+      }
+    }catch(e){ anotar("resultado ilegible: "+((e&&e.message)||e)); }
+    try{ native.acuseResultado(id, txt.length); }catch(e){}
+  });
+}
+setInterval(function(){ recogeBuzon(); recogeResultados(); }, 2000);
+document.addEventListener("visibilitychange", function(){ if(!document.hidden){ recogeBuzon(); recogeResultados(); } });
+anotar("página cargada (web 1.4.0)");
 function openIg(){
   if(!(native && native.openInstagramLogin)) return false;
   var d=diff();
