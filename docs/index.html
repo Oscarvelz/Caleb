@@ -114,6 +114,7 @@
       <p class="note" id="picStat" style="margin-top:6px"></p>
       <p class="note" id="diagStat" style="margin-top:6px"></p>
       <p class="note" id="verStat" style="margin-top:6px"></p>
+      <p class="note" id="bitStat" style="margin-top:6px;white-space:pre-line"></p>
     </div>
     <div class="card">
       <p class="step"><strong>Sin entrar: con tu exportación oficial.</strong></p>
@@ -178,18 +179,24 @@ function diff(){
 function addSnapshot(username, followers, following, source, extras){
   var nowIso=new Date().toISOString();
   var prev=lastSnap();
-  var clean={}, list=[];
+  /* Las fotos de perfil NO se guardan en cada foto: viven una sola vez por
+     persona en el libro. Antes cada foto repetía las ~1000 direcciones y el
+     paquete y el guardado pesaban de más (nota de Hark, 2026-11-30). */
+  var clean={}, list=[], picMap={};
   (followers||[]).forEach(function(u){
     var name=(typeof u==="string"?u:(u.username||"")).trim().toLowerCase();
     if(!name||clean[name]) return; clean[name]=1;
-    list.push({username:name, full_name:(u.full_name||u.fullName||""), ts:(u.ts||null), pic:(u.pic||"")});
+    if(u.pic) picMap[name]=u.pic;
+    list.push({username:name, full_name:(u.full_name||u.fullName||""), ts:(u.ts||null)});
   });
   var fol=null;
   if(following){
     var seen={}, fl=[];
     following.forEach(function(u){
       var name=(typeof u==="string"?u:(u.username||"")).trim().toLowerCase();
-      if(!name||seen[name]) return; seen[name]=1; fl.push({username:name, full_name:(u.full_name||u.fullName||""), pic:(u.pic||"")});
+      if(!name||seen[name]) return; seen[name]=1;
+      if(u.pic) picMap[name]=u.pic;
+      fl.push({username:name, full_name:(u.full_name||u.fullName||"")});
     });
     fol=fl;
   }
@@ -215,8 +222,15 @@ function addSnapshot(username, followers, following, source, extras){
       if(!p.here){ p.here=true; p.gained++; p.gone=false; p.events.push({t:"g", at:nowIso}); }
     }
     if(u.full_name && !p.fullName) p.fullName=u.full_name;
-    if(u.pic) p.pic=u.pic;
+    if(picMap[u.username]) p.pic=picMap[u.username];
     if(p.events.length>12) p.events=p.events.slice(-12);
+  });
+  /* Las caras de los que sigues (para la lista de «no te siguen de vuelta»)
+     también viven en el libro, una sola vez por persona. */
+  Object.keys(picMap).forEach(function(name){
+    var p=state.people[name];
+    if(!p){ p=state.people[name]={ firstSeen:nowIso, lastSeen:nowIso, gained:0, lost:0, here:false, gone:false, events:[] }; }
+    if(!p.pic) p.pic=picMap[name];
   });
   if(prev) prev.followers.forEach(function(u){
     if(newSet[u.username]) return;
@@ -237,7 +251,7 @@ function personRow(u, note){
   var initial=(u.username||"?").charAt(0).toUpperCase();
   var rec = state.people[u.username]||{};
   var full = u.full_name || rec.fullName || "";
-  var pic = u.pic || rec.pic || "";
+  var pic = rec.pic || u.pic || "";
   var avatar = pic
     ? '<div class="avatar"><span>'+initial+'</span><img src="'+escapeHtml(pic)+'" alt="" loading="lazy" onerror="this.remove()"></div>'
     : '<div class="avatar">'+initial+'</div>';
@@ -273,12 +287,16 @@ function render(){
   var lostReal = d ? d.lost.filter(function(u){ var p=state.people[u.username]; return !(p && p.gone); }) : [];
   var lostGone = d ? d.lost.filter(function(u){ var p=state.people[u.username]; return p && p.gone; }) : [];
   if(snap){
-    var withPic = snap.followers.filter(function(u){return u.pic}).length + (snap.following? snap.following.filter(function(u){return u.pic}).length : 0);
-    var totalPeople = snap.followers.length + (snap.following? snap.following.length : 0);
-    document.getElementById("picStat").textContent = "Última foto guardada: "+totalPeople+" personas, "+withPic+" con foto de perfil.";
+    var seenP={}, totalPeople=0, withPic=0;
+    snap.followers.concat(snap.following||[]).forEach(function(u){
+      if(seenP[u.username]) return; seenP[u.username]=1; totalPeople++;
+      var rec=state.people[u.username]; if(rec && rec.pic) withPic++;
+    });
+    document.getElementById("picStat").textContent = "Última foto guardada: "+totalPeople+" personas; con foto de perfil en el libro: "+withPic+".";
   } else document.getElementById("picStat").textContent = "";
   if(__diagArr.length) document.getElementById("diagStat").textContent = "Diagnóstico: " + __diagArr.join(" · ");
-  document.getElementById("verStat").textContent = "Caleb web 1.2.5" + (window.CalebNative && window.CalebNative.version ? " · app "+window.CalebNative.version() : " · navegador");
+  document.getElementById("verStat").textContent = "Caleb web 1.3.0" + (window.CalebNative && window.CalebNative.version ? " · app "+window.CalebNative.version() : " · navegador");
+  muestraBitacora();
   document.getElementById("lostList").innerHTML = d ? (lostReal.length? lostReal.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie te ha dejado de seguir desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
   document.getElementById("goneList").innerHTML = lostGone.length? lostGone.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie por ahora.</div>';
   document.getElementById("gainedList").innerHTML = d ? (d.gained.length? d.gained.map(personRow).join("") : '<div class="empty">Sin seguidores nuevos desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
@@ -348,44 +366,69 @@ window.CalebBack = function(){
 document.getElementById("search").addEventListener("input", function(e){ renderPeople(e.target.value.trim().toLowerCase()); });
 
 /* --- conexión por sesión (shell Android) --- */
-/* La lectura llega del shell en pedazos de 50 KB: el paquete entero (con las
-   fotos de casi mil personas) es demasiado grande para una sola llamada y se
-   perdía en silencio. Aquí se juntan y se procesa al completarse. */
-var __calebParts=null;
-window.__calebChunk = function(i, total, part){
-  if(!__calebParts || __calebParts.total!==total) __calebParts={ total:total, parts:{}, n:0 };
-  if(!__calebParts.parts[i]){ __calebParts.parts[i]=part; __calebParts.n++; }
-  if(__calebParts.n>=total){
-    var full=""; for(var k=0;k<total;k++) full+=__calebParts.parts[k];
-    __calebParts=null;
-    window.__calebReceive(full);
-  }
-};
+/* La entrega es un buzón con acuse (diseño de Hark, 2026-11-30): el shell
+   escribe la lectura en un archivo; esta página lo recoge en pedazos por el
+   puente, lo guarda, lo verifica releyendo su propio almacenamiento y solo
+   entonces acusa recibo para que el shell borre el archivo. Cada paso queda
+   anotado en la bitácora del shell, que no depende del localStorage. */
+var native = window.CalebNative || null;
+function anotar(t){ try{ if(native && native.anotar) native.anotar(t); }catch(e){} }
+function muestraBitacora(){
+  var el=document.getElementById("bitStat"); if(!el) return;
+  try{
+    if(native && native.bitacora){
+      var txt=native.bitacora()||"";
+      el.textContent = txt ? "Bitácora:\n"+txt.slice(-1200) : "";
+    }
+  }catch(e){}
+}
 window.__calebReceive = function(payload){
   try{
     var key = String(payload).length + "|" + String(payload).slice(0,120) + "|" + String(payload).slice(-120);
-    if(window.__lastPayloadKey === key){ diag("el mismo paquete llegó dos veces; se ignora la copia"); return; }
+    if(window.__lastPayloadKey === key){ diag("el mismo paquete llegó dos veces; se ignora la copia"); anotar("el mismo paquete llegó dos veces; se ignora la copia y se acusa"); return true; }
     window.__lastPayloadKey = key;
     diag("llegó el paquete ("+String(payload).length+" caracteres)");
     var data = typeof payload==="string" ? JSON.parse(payload) : payload;
     diag("paquete leído: "+(data.followers||[]).length+" seguidores, "+(data.following||[]).length+" seguidos");
+    var beforeAt = lastSnap() ? lastSnap().at : "";
     addSnapshot(data.username||null, data.followers||[], data.following||null, "sesion", { deactivated:data.deactivated||[], stillThere:data.stillThere||[], interactions:data.interactions||null });
+    /* Verificación de verdad: se relee lo guardado, no la memoria. */
+    var ok=false;
+    try{ var chk=JSON.parse(localStorage.getItem(KEY)||"null"); ok = !!(chk && chk.snapshots && chk.snapshots.length && chk.snapshots[chk.snapshots.length-1].at !== beforeAt); }catch(e){}
+    if(!ok){ anotar("ERROR: la foto no quedó guardada al releer el almacenamiento"); diag("la foto no quedó guardada al releer"); return false; }
     diag("foto guardada; fotos en total: "+state.snapshots.length);
+    anotar("foto guardada y verificada; fotos en total: "+state.snapshots.length);
     toast("Foto guardada: "+(data.followers||[]).length+" seguidores.");
     go("inicio");
-  }catch(e){ diag("la lectura no se guardó: "+((e && e.message) || e)); toast("La lectura llegó con un problema y no se guardó."); }
+    return true;
+  }catch(e){ diag("la lectura no se guardó: "+((e && e.message) || e)); anotar("ERROR al procesar la lectura: "+((e && e.message) || e)); toast("La lectura llegó con un problema y no se guardó."); return false; }
 };
-var native = window.CalebNative || null;
-/* La página recoge el paquete por el puente cada poco: esta vía no depende de
-   que el shell pueda llamar a la página, y es la que garantiza la entrega. */
-setInterval(function(){
-  try {
-    if(native && native.takePayload){
-      var p = native.takePayload();
-      if(p) window.__calebReceive(p);
-    }
-  } catch(e){}
-}, 1500);
+var __recogiendo=false;
+function recogeBuzon(){
+  if(__recogiendo || !native || !native.buzon) return;
+  var lista=""; try{ lista=native.buzon()||""; }catch(e){ return; }
+  muestraBitacora();
+  if(!lista) return;
+  __recogiendo=true;
+  try{
+    lista.split(",").forEach(function(ent){
+      var p=ent.split(":"); var id=p[0], n=parseInt(p[1]||"0",10);
+      if(!id || !n) return;
+      var full="";
+      for(var i=0;i<n;i++){ var pz=""; try{ pz=native.pedazo(id,i)||""; }catch(e){} full+=pz; }
+      anotar("lectura "+id+" recogida del buzón: "+full.length+" caracteres en "+n+" pedazos");
+      var ok=false;
+      try{ ok = window.__calebReceive(full) === true; }catch(e){ anotar("ERROR al procesar la lectura "+id+": "+((e&&e.message)||e)); }
+      if(ok){
+        var ac=false; try{ ac=native.acuse(id, full.length); }catch(e){}
+        anotar("acuse de la lectura "+id+": "+(ac?"aceptado":"RECHAZADO"));
+      } else anotar("la lectura "+id+" NO se acusó: queda en el buzón y se reintenta sola");
+    });
+  } finally { __recogiendo=false; muestraBitacora(); }
+}
+setInterval(recogeBuzon, 2000);
+document.addEventListener("visibilitychange", function(){ if(!document.hidden) recogeBuzon(); });
+anotar("página cargada (web 1.3.0)");
 function openIg(){
   if(!(native && native.openInstagramLogin)) return false;
   var d=diff();

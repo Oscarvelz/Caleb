@@ -125,20 +125,14 @@ class IgLoginActivity : Activity() {
         @JavascriptInterface fun onData(json: String) {
             runOnUiThread {
                 reading = false
-                // El paquete NO viaja dentro del Intent: con las fotos pasa de
-                // 400 KB y el canal de resultados de Android tiene un tope cercano
-                // (la cadena en memoria ocupa el doble), así que el resultado se
-                // perdía entero y la otra pantalla nunca se enteraba. Viaja en un
-                // archivo del propio almacenamiento de la app y el Intent solo
-                // lleva la ruta.
-                val back = try {
-                    val f = java.io.File(cacheDir, "caleb-last-read.json")
-                    f.writeText(json)
-                    Intent().putExtra(EXTRA_PATH, f.absolutePath)
-                } catch (e: Exception) {
-                    Intent().putExtra(EXTRA_DATA, json)
-                }
-                setResult(RESULT_OK, back)
+                // La lectura va al buzón (archivo en filesDir, ver Buzon.kt): la
+                // página de la app lo recoge por el puente y acusa recibo. El
+                // Intent de resultado no lleva nada: cuando el paquete viajaba
+                // dentro del Intent (más de 400 KB con las fotos) el resultado
+                // se perdía entero después del aviso «Lista leída».
+                try { Buzon.escribir(filesDir, json) }
+                catch (e: Exception) { Buzon.anotar(filesDir, "shell: ERROR escribiendo la lectura en el buzón: ${e.message}") }
+                setResult(RESULT_OK, Intent())
                 Toast.makeText(this@IgLoginActivity, "Lista leída.", Toast.LENGTH_SHORT).show()
                 finish()
             }

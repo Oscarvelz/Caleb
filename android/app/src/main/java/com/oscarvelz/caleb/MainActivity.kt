@@ -33,7 +33,7 @@ import org.json.JSONObject
  *    pasa por esta app: la recibe solo Instagram en su propia página.
  */
 class MainActivity : Activity() {
-    private lateinit var web: WebView
+    internal lateinit var web: WebView
     private lateinit var root: FrameLayout
     private lateinit var frame: FrameLayout
     private lateinit var statusBg: View
@@ -102,7 +102,6 @@ class MainActivity : Activity() {
             }
             override fun onPageFinished(v: WebView, url: String?) {
                 trusted = url != null && isApp(Uri.parse(url)); pageReady = trusted
-                if (pageReady) pendingPayload?.let { val p = it; pendingPayload = null; deliver(p) }
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (!r.isForMainFrame) return
@@ -152,34 +151,11 @@ class MainActivity : Activity() {
         checkUpdate()
     }
 
-    @Volatile private var pendingPayload: String? = null
-    @Volatile private var pendingPull: String? = null
-
-    /* La lectura vuelve de IgLoginActivity como un JSON que puede pasar de 400 KB
-       (las fotos de casi mil personas). Una sola llamada gigante a la página se
-       perdía en silencio y la foto nueva nunca se guardaba: ahora viaja en pedazos
-       de 50 KB que la web junta, y si la página aún no está lista, espera a que lo
-       esté en vez de perderse. */
-    private fun deliver(payload: String) {
-        if (!pageReady) {
-            pendingPayload = payload
-            // La página puede no navegar más; sin este reintento el paquete
-            // esperaría un onPageFinished que nunca llega.
-            web.postDelayed({
-                val p = pendingPayload
-                if (p != null && pageReady) { pendingPayload = null; deliver(p) }
-            }, 1200)
-            return
-        }
-        val chunk = 50_000
-        val total = (payload.length + chunk - 1) / chunk
-        var i = 0
-        while (i < total) {
-            val part = payload.substring(i * chunk, minOf((i + 1) * chunk, payload.length))
-            web.evaluateJavascript("window.__calebChunk && window.__calebChunk($i, $total, " + JSONObject.quote(part) + ")", null)
-            i++
-        }
-    }
+    /* La entrega de la lectura es el buzón (ver Buzon.kt): IgLoginActivity escribe
+       el JSON en filesDir/buzon y la página lo recoge por el puente en pedazos y
+       acusa recibo. Nada viaja por el Intent de resultado ni por llamadas
+       gigantes a la página: esos dos canales se perdían en silencio (1.0.6 a
+       1.0.9) y la foto nueva nunca se guardaba. */
 
     private fun isApp(u: Uri): Boolean {
         val s = u.scheme ?: return false
@@ -208,18 +184,9 @@ class MainActivity : Activity() {
                 fileCb?.onReceiveValue(res); fileCb = null
             }
             RQ_IG -> {
-                if (rc == RESULT_OK) {
-                    var payload = d?.getStringExtra(IgLoginActivity.EXTRA_DATA)
-                    val path = d?.getStringExtra(IgLoginActivity.EXTRA_PATH)
-                    if (payload.isNullOrBlank() && !path.isNullOrBlank()) {
-                        try {
-                            val f = java.io.File(path)
-                            payload = f.readText()
-                            f.delete()
-                        } catch (_: Exception) {}
-                    }
-                    if (!payload.isNullOrBlank()) deliver(payload)
-                }
+                // El dato no viene en el Intent: ya está en el buzón y la página
+                // lo recoge sola. Aquí solo queda constancia en la bitácora.
+                Buzon.anotar(filesDir, "shell: volvió la pantalla de lectura (resultado $rc)")
             }
             else -> super.onActivityResult(rq, rc, d)
         }
@@ -240,11 +207,15 @@ class MainActivity : Activity() {
             runOnUiThread { startActivityForResult(Intent(this@MainActivity, IgLoginActivity::class.java), RQ_IG) }
         }
 
-        @JavascriptInterface fun takePayload(): String {
-            val p = pendingPull ?: return ""
-            pendingPull = null
-            return p
-        }
+        @JavascriptInterface fun buzon(): String = Buzon.listar(filesDir)
+
+        @JavascriptInterface fun pedazo(id: String, i: Int): String = Buzon.pedazo(filesDir, id, i)
+
+        @JavascriptInterface fun acuse(id: String, largo: Int): Boolean = Buzon.acuse(filesDir, id, largo)
+
+        @JavascriptInterface fun anotar(texto: String) { Buzon.anotar(filesDir, "página: $texto") }
+
+        @JavascriptInterface fun bitacora(): String = Buzon.bitacora(filesDir)
 
         @JavascriptInterface fun atRoot(msg: String) {
             runOnUiThread { leaveOnSecondBack(msg.ifBlank { "Toca atrás otra vez para cerrar Caleb" }) }
