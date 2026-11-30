@@ -136,6 +136,14 @@ class MainActivity : Activity() {
         web.setDownloadListener { url, _, _, _, _ ->
             if (url.startsWith("http")) openOutside(Uri.parse(url))
         }
+        // 1.0.2: la primera apertura de Caleb en varios teléfonos cayó en la ventana en que
+        // Pages aún servía la página provisional, y el WebView la guarda en su caché HTTP
+        // (max-age de 10 minutos que cerrar la app no limpia). Se limpia esa caché una sola
+        // vez; las fotos y datos viven en localStorage y no se tocan.
+        if (!prefs.getBoolean("cachefix-1102", false)) {
+            web.clearCache(true)
+            prefs.edit().putBoolean("cachefix-1102", true).apply()
+        }
         if (state != null) web.restoreState(state) else web.loadUrl(home)
         checkUpdate()
     }
