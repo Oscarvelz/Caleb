@@ -25,7 +25,7 @@ class BuzonTest {
     private fun paqueteFalso(): String {
         val sb = StringBuilder()
         sb.append("{\"username\":\"cuenta_prueba\",\"followers\":[")
-        for (i in 1..2000) {
+        for (i in 1..2600) {
             if (i > 1) sb.append(",")
             sb.append("{\"username\":\"seguidor_").append(i)
                 .append("\",\"full_name\":\"Persona ").append(i).append(" 😀\",\"pic\":\"https://scontent.cdninstagram.com/v/t51.2885-19/foto_")
@@ -80,20 +80,23 @@ class BuzonTest {
                 "la lectura siguió en el buzón tras 120 s. Bitácora:\n" + Buzon.bitacora(ctx.filesDir),
                 recogida
             )
+            // La lectura se verifica por sondeo, sin bloquear el hilo principal:
+            // el callback de evaluateJavascript llega por ese mismo hilo y un
+            // latch ahí dentro lo dejaba esperando para siempre (así cayó la
+            // primera corrida de esta prueba, con la recogida ya hecha).
+            val crudo = java.util.concurrent.atomic.AtomicReference<String?>(null)
             var snaps = -1
-            sc.onActivity { a ->
-                val latch = CountDownLatch(1)
-                a.runOnUiThread {
+            val limite = System.currentTimeMillis() + 30_000
+            while (System.currentTimeMillis() < limite && snaps < 1) {
+                sc.onActivity { a ->
                     a.web.evaluateJavascript(
                         "(function(){try{var s=JSON.parse(localStorage.getItem('caleb.v1')||'null');return s?String(s.snapshots.length):'0'}catch(e){return '-9'}})()"
-                    ) { r ->
-                        snaps = r?.trim('"')?.toIntOrNull() ?: -2
-                        latch.countDown()
-                    }
+                    ) { r -> crudo.set(r) }
                 }
-                latch.await(15, TimeUnit.SECONDS)
+                Thread.sleep(1500)
+                snaps = crudo.get()?.trim('"')?.toIntOrNull() ?: -1
             }
-            assertTrue("la página no guardó la foto (snapshots=$snaps)", snaps >= 1)
+            assertTrue("la página no guardó la foto (snapshots=$snaps, crudo=${crudo.get()})", snaps >= 1)
             val bit = Buzon.bitacora(ctx.filesDir)
             assertTrue("la bitácora muestra la foto guardada:\n$bit", bit.contains("foto guardada y verificada"))
             assertTrue("la bitácora muestra el acuse:\n$bit", bit.contains("acuse de la lectura $id: aceptado"))
