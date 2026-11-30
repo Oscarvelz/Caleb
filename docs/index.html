@@ -209,6 +209,13 @@ document.querySelectorAll("nav button").forEach(function(b){
   });
 });
 function go(view){ document.querySelector('nav button[data-view="'+view+'"]').click(); }
+function currentView(){ var b=document.querySelector("nav button.on"); return b ? b.dataset.view : "inicio"; }
+/* El botón atrás de Android lo decide la app: desde cualquier pestaña vuelve a
+   Inicio; ya en Inicio devuelve 'none' y el shell hace su doble toque para salir. */
+window.CalebBack = function(){
+  if(currentView()!=="inicio"){ go("inicio"); return "ok"; }
+  return "none";
+};
 document.getElementById("search").addEventListener("input", function(e){ renderPeople(e.target.value.trim().toLowerCase()); });
 
 /* --- conexión por sesión (shell Android) --- */
