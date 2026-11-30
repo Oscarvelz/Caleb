@@ -78,14 +78,17 @@ class MainActivity : Activity() {
 
         web.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true
-            cacheMode = WebSettings.LOAD_DEFAULT
+            // Sin caché HTTP: Pages sirve max-age de 10 minutos y el WebView repetía la
+            // versión vieja tras cada publicación web. El service worker de la propia
+            // web guarda su copia para abrir sin conexión.
+            cacheMode = WebSettings.LOAD_NO_CACHE
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false; allowContentAccess = true
             setSupportMultipleWindows(true); javaScriptCanOpenWindowsAutomatically = true
             userAgentString = "$userAgentString CalebAndroid/${BuildConfig.VERSION_NAME}"
         }
         ServiceWorkerController.getInstance().serviceWorkerWebSettings.apply {
-            cacheMode = WebSettings.LOAD_DEFAULT; allowContentAccess = true; allowFileAccess = false
+            cacheMode = WebSettings.LOAD_NO_CACHE; allowContentAccess = true; allowFileAccess = false
         }
         CookieManager.getInstance().setAcceptCookie(true)
         web.addJavascriptInterface(Bridge(), "CalebNative")
@@ -192,8 +195,13 @@ class MainActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
 
-        @JavascriptInterface fun openInstagramLogin() {
+        @JavascriptInterface fun openInstagramLogin() { openInstagramLogin("") }
+
+        @JavascriptInterface fun openInstagramLogin(data: String?) {
             if (!trusted) return
+            // La web puede mandar {"checkLost":[...]}: quienes salieron en la última
+            // comparación, para comprobar si su cuenta sigue existiendo en Instagram.
+            IgLoginActivity.pendingCheckLost = data ?: ""
             runOnUiThread { startActivityForResult(Intent(this@MainActivity, IgLoginActivity::class.java), RQ_IG) }
         }
 

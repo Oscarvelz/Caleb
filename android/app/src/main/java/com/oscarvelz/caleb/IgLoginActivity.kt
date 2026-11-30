@@ -34,6 +34,7 @@ class IgLoginActivity : Activity() {
     companion object {
         const val EXTRA_DATA = "igdata"
         private const val LOGIN_URL = "https://www.instagram.com/accounts/login/"
+        @Volatile var pendingCheckLost: String = ""
     }
 
     override fun onCreate(state: Bundle?) {
@@ -106,10 +107,16 @@ class IgLoginActivity : Activity() {
             val reserved = setOf("accounts", "explore", "reels", "direct", "stories", "p", "reel", "tv", "about", "developer", "legal", "web", "graphql", "api", "oauth", "emails", "session", "challenge", "nametag")
             if (seg.size == 1 && seg[0] !in reserved && seg[0].matches(Regex("[A-Za-z0-9._]+"))) urlUser = seg[0]
         } catch (e: Exception) {}
+        var checkLost = "[]"
+        try {
+            val arr = org.json.JSONObject(pendingCheckLost.ifBlank { "{}" }).optJSONArray("checkLost")
+            if (arr != null) checkLost = arr.toString()
+        } catch (e: Exception) {}
         val js = READER_JS
             .replace("__PK__", pk)
             .replace("__CSRF__", csrf)
             .replace("__URLUSER__", urlUser)
+            .replace("__CHECKLOST__", checkLost)
         web.evaluateJavascript(js, null)
     }
 
@@ -175,7 +182,47 @@ private const val READER_JS = """
     }
     const followers = await list('followers');
     const following = await list('following');
-    window.IgBridge.onData(JSON.stringify({username: username, followers: followers, following: following}));
+    const sleep = ms => new Promise(res => setTimeout(res, ms));
+    // ¿Los que salieron siguen existiendo? La web de Caleb manda los nombres de la
+    // última comparación; un 404 aquí significa que esa cuenta ya no aparece en
+    // Instagram (desactivada, borrada o con otro nombre). Tope de 40, con pausas.
+    const gone = [], stillThere = [];
+    const checkLost = __CHECKLOST__;
+    for (const name of checkLost.slice(0, 40)) {
+      try {
+        const r = await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username=' + encodeURIComponent(name), {credentials:'include', headers:H});
+        if (r.status === 404) gone.push(name); else if (r.ok) stillThere.push(name);
+      } catch (e) {}
+      await sleep(600);
+    }
+    // Interacción real: quién aparece en los me gusta y comentarios de las últimas
+    // publicaciones de la propia persona. Es lo único medible de «actividad» que
+    // Instagram deja ver de su propia cuenta; lo demás no se inventa.
+    let interactions = null;
+    try {
+      const feedRes = await fetch('https://www.instagram.com/api/v1/feed/user/' + pk + '/?count=8', {credentials:'include', headers:H});
+      if (feedRes.ok) {
+        const feed = await feedRes.json();
+        const items = feed.items || [];
+        const counts = {};
+        for (const it of items) {
+          const mid = it.pk || it.id;
+          if (!mid) continue;
+          try {
+            const lk = await (await fetch('https://www.instagram.com/api/v1/media/' + mid + '/likers/', {credentials:'include', headers:H})).json();
+            (lk.users || []).forEach(u => { if (u.username) counts[u.username] = (counts[u.username] || 0) + 1; });
+          } catch (e) {}
+          await sleep(500);
+          try {
+            const cm = await (await fetch('https://www.instagram.com/api/v1/media/' + mid + '/comments/?can_support_threading=true&permalink_enabled=false', {credentials:'include', headers:H})).json();
+            (cm.comments || []).forEach(c => { const un = c.user && c.user.username; if (un) counts[un] = (counts[un] || 0) + 2; });
+          } catch (e) {}
+          await sleep(500);
+        }
+        interactions = {posts: items.length, counts: counts};
+      }
+    } catch (e) {}
+    window.IgBridge.onData(JSON.stringify({username: username, followers: followers, following: following, deactivated: gone, stillThere: stillThere, interactions: interactions}));
   } catch (e) {
     window.IgBridge.onError(String((e && e.message) || e));
   }

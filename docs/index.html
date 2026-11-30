@@ -84,15 +84,20 @@
   <section class="view" id="view-bajas">
     <h2>Te dejaron de seguir</h2>
     <div class="card" id="lostList"><div class="empty">Todavía no hay una comparación.</div></div>
+    <h2>Ya no aparecen en Instagram</h2>
+    <p class="note" style="margin:-4px 0 10px">Su cuenta ya no se encuentra: la desactivaron, la borraron o cambiaron de nombre. Se comprueba al revisar.</p>
+    <div class="card" id="goneList"><div class="empty">Nadie por ahora.</div></div>
     <h2>Seguidores nuevos</h2>
     <div class="card" id="gainedList"><div class="empty">Todavía no hay una comparación.</div></div>
   </section>
 
   <section class="view" id="view-lista">
     <h2 id="listTitle">Tu lista</h2>
-    <div class="seg" role="group" aria-label="Qué lista ver">
+    <div class="seg" role="group" aria-label="Qué lista ver" style="flex-wrap:wrap">
       <button id="segSeguidores" class="on">Seguidores</button>
       <button id="segNoBack">No te siguen de vuelta</button>
+      <button id="segVaiven">Vaivén</button>
+      <button id="segQuiet">Sin interacción</button>
     </div>
     <input type="search" id="search" placeholder="Buscar por nombre o usuario">
     <div class="card" id="peopleList"><div class="empty">Sin lista todavía.</div></div>
@@ -137,8 +142,8 @@
 var KEY = "caleb.v1";
 var state = load();
 
-function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch(e){ return fresh(); } }
-function fresh(){ return { username:null, snapshots:[] }; }
+function load(){ try { var s = JSON.parse(localStorage.getItem(KEY)) || fresh(); if(!s.people) s.people={}; if(!("lastInteractions" in s)) s.lastInteractions=null; return s; } catch(e){ return fresh(); } }
+function fresh(){ return { username:null, snapshots:[], people:{}, lastInteractions:null }; }
 function save(){ localStorage.setItem(KEY, JSON.stringify(state)); }
 function toast(msg){ var t=document.getElementById("toast"); t.textContent=msg; t.style.display="block"; setTimeout(function(){t.style.display="none"},3200); }
 
@@ -154,12 +159,14 @@ function diff(){
     gained: b.followers.filter(function(u){return !inA[u.username]})
   };
 }
-function addSnapshot(username, followers, following, source){
+function addSnapshot(username, followers, following, source, extras){
+  var nowIso=new Date().toISOString();
+  var prev=lastSnap();
   var clean={}, list=[];
   (followers||[]).forEach(function(u){
     var name=(typeof u==="string"?u:(u.username||"")).trim().toLowerCase();
     if(!name||clean[name]) return; clean[name]=1;
-    list.push({username:name, full_name:(u.full_name||u.fullName||"")});
+    list.push({username:name, full_name:(u.full_name||u.fullName||""), ts:(u.ts||null)});
   });
   var fol=null;
   if(following){
@@ -171,14 +178,48 @@ function addSnapshot(username, followers, following, source){
     fol=fl;
   }
   if(username) state.username=username;
-  state.snapshots.push({ at:new Date().toISOString(), source:source||"sesion", followers:list, following:fol });
+  state.snapshots.push({ at:nowIso, source:source||"sesion", followers:list, following:fol });
   if(state.snapshots.length>60) state.snapshots=state.snapshots.slice(-60);
+  /* El libro de personas: la información de cada foto no se desperdicia. De las
+     fotos sale desde cuándo te sigue cada quien, si se fue y volvió (vaivén), y
+     si su cuenta dejó de aparecer en Instagram. */
+  var prevSet={}, newSet={};
+  if(prev) prev.followers.forEach(function(u){ prevSet[u.username]=1; });
+  list.forEach(function(u){ newSet[u.username]=1; });
+  list.forEach(function(u){
+    var p=state.people[u.username];
+    if(!p){
+      p=state.people[u.username]={ firstSeen:(u.ts? new Date(u.ts*1000).toISOString() : nowIso), lastSeen:nowIso, gained:1, lost:0, here:true, gone:false, events:[{t:"g", at:(u.ts? new Date(u.ts*1000).toISOString() : nowIso)}] };
+    } else {
+      p.lastSeen=nowIso;
+      if(!p.here){ p.here=true; p.gained++; p.gone=false; p.events.push({t:"g", at:nowIso}); }
+    }
+    if(u.full_name && !p.fullName) p.fullName=u.full_name;
+    if(p.events.length>12) p.events=p.events.slice(-12);
+  });
+  if(prev) prev.followers.forEach(function(u){
+    if(newSet[u.username]) return;
+    var p=state.people[u.username];
+    if(p && p.here){ p.here=false; p.lost++; p.events.push({t:"l", at:nowIso}); if(p.events.length>12) p.events=p.events.slice(-12); }
+  });
+  if(extras){
+    (extras.deactivated||[]).forEach(function(name){ var p=state.people[name]; if(p) p.gone=true; });
+    (extras.stillThere||[]).forEach(function(name){ var p=state.people[name]; if(p) p.gone=false; });
+    if(extras.interactions) state.lastInteractions={ at:nowIso, posts:extras.interactions.posts||0, counts:extras.interactions.counts||{} };
+  }
   save(); render();
 }
 
-function personRow(u){
+function personRow(u, note){
   var initial=(u.username||"?").charAt(0).toUpperCase();
-  return '<a class="person" href="https://www.instagram.com/'+encodeURIComponent(u.username)+'/" target="_blank" rel="noopener"><div class="avatar">'+initial+'</div><div><div class="u">'+escapeHtml(u.username)+'</div>'+(u.full_name?'<div class="n">'+escapeHtml(u.full_name)+'</div>':"")+'</div></a>';
+  var full = u.full_name || (state.people[u.username]||{}).fullName || "";
+  return '<a class="person" href="https://www.instagram.com/'+encodeURIComponent(u.username)+'/" target="_blank" rel="noopener"><div class="avatar">'+initial+'</div><div><div class="u">'+escapeHtml(u.username)+'</div>'+(full?'<div class="n">'+escapeHtml(full)+'</div>':"")+(note?'<div class="n">'+escapeHtml(note)+'</div>':"")+'</div></a>';
+}
+function fmtDate(iso){ try { return new Date(iso).toLocaleDateString(); } catch(e){ return ""; } }
+function sinceNote(u, isFirst){
+  var p=state.people[u.username]; if(!p) return "";
+  if(isFirst) return "En tu lista desde tu primera foto, "+fmtDate(p.firstSeen)+".";
+  return "Te sigue desde el "+fmtDate(p.firstSeen)+".";
 }
 function notBackList(snap){
   if(!snap || !snap.following) return [];
@@ -201,24 +242,56 @@ function render(){
     var nb = fol.filter(function(u){return !back[u.username]}).length;
     document.getElementById("statNoBack").textContent = (nb===1 ? "1 de ellos no te sigue de vuelta." : nb+" de ellos no te siguen de vuelta.") + (nb>0 ? " Toca esta tarjeta para verlos con nombre." : "");
   } else document.getElementById("statNoBack").textContent = "";
-  document.getElementById("lostList").innerHTML = d ? (d.lost.length? d.lost.map(personRow).join("") : '<div class="empty">Nadie te ha dejado de seguir desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
+  var lostReal = d ? d.lost.filter(function(u){ var p=state.people[u.username]; return !(p && p.gone); }) : [];
+  var lostGone = d ? d.lost.filter(function(u){ var p=state.people[u.username]; return p && p.gone; }) : [];
+  document.getElementById("lostList").innerHTML = d ? (lostReal.length? lostReal.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie te ha dejado de seguir desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
+  document.getElementById("goneList").innerHTML = lostGone.length? lostGone.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie por ahora.</div>';
   document.getElementById("gainedList").innerHTML = d ? (d.gained.length? d.gained.map(personRow).join("") : '<div class="empty">Sin seguidores nuevos desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
   renderPeople("");
 }
 var listMode="seguidores";
+function vaivenList(){
+  return Object.keys(state.people).filter(function(name){
+    var p=state.people[name]; return p.lost>=1 && p.gained>=1;
+  }).map(function(name){
+    var p=state.people[name];
+    var ev=p.events.filter(function(e){return e.t==="l"}).pop();
+    var note = p.here ? "Volvió; te había dejado de seguir"+(ev? " el "+fmtDate(ev.at) : "")+"." : "Se fue otra vez"+(ev? " el "+fmtDate(ev.at) : "")+".";
+    return {username:name, full_name:p.fullName||"", _note:note};
+  });
+}
+function quietList(snap){
+  var li=state.lastInteractions; if(!li || !snap) return null;
+  var counts=li.counts||{};
+  return snap.followers.filter(function(u){ return !counts[u.username]; }).map(function(u){ return {username:u.username, full_name:u.full_name, _note:"Sin me gusta ni comentarios en tus últimas "+li.posts+" publicaciones."}; });
+}
 function renderPeople(q){
   var snap=lastSnap(), box=document.getElementById("peopleList");
   document.getElementById("segSeguidores").classList.toggle("on", listMode==="seguidores");
   document.getElementById("segNoBack").classList.toggle("on", listMode==="noback");
+  document.getElementById("segVaiven").classList.toggle("on", listMode==="vaiven");
+  document.getElementById("segQuiet").classList.toggle("on", listMode==="quiet");
   if(!snap){ box.innerHTML='<div class="empty">Sin lista todavía.</div>'; document.getElementById("listTitle").textContent="Tu lista"; return; }
-  var full = listMode==="noback" ? notBackList(snap) : snap.followers;
-  document.getElementById("listTitle").textContent = listMode==="noback" ? "No te siguen de vuelta ("+full.length+")" : "Tus seguidores ("+full.length+")";
+  var isFirst = state.snapshots.length<=1;
+  var full, title, emptyMsg;
+  if(listMode==="noback"){ full=notBackList(snap); title="No te siguen de vuelta ("+full.length+")"; emptyMsg="Todos los que sigues te siguen de vuelta."; }
+  else if(listMode==="vaiven"){ full=vaivenList(); title="Vaivén: se fueron y volvieron ("+full.length+")"; emptyMsg="Nadie se ha ido y vuelto todavía. Esto se llena con tus próximas fotos."; }
+  else if(listMode==="quiet"){
+    var ql=quietList(snap);
+    if(!ql){ box.innerHTML='<div class="empty">Todavía no hay lectura de interacción. Toca «Revisar ahora» y Caleb mira quién aparece en tus últimas publicaciones.</div>'; document.getElementById("listTitle").textContent="Sin interacción"; return; }
+    full=ql; title="Sin interacción reciente ("+full.length+")"; emptyMsg="Todos tus seguidores aparecieron en tus últimas publicaciones.";
+  }
+  else { full=snap.followers; title="Tus seguidores ("+full.length+")"; emptyMsg="Sin seguidores en la foto."; }
+  document.getElementById("listTitle").textContent=title;
   var list=full.filter(function(u){ return !q || u.username.indexOf(q)>-1 || (u.full_name||"").toLowerCase().indexOf(q)>-1; });
-  box.innerHTML = list.length? list.slice(0,600).map(personRow).join("") : '<div class="empty">'+(q? "Nadie coincide con esa búsqueda." : (listMode==="noback" ? "Todos los que sigues te siguen de vuelta." : "Sin seguidores en la foto."))+'</div>';
+  box.innerHTML = list.length? list.slice(0,600).map(function(u){ return personRow(u, u._note || (listMode==="seguidores" ? sinceNote(u, isFirst) : "")); }).join("") : '<div class="empty">'+(q? "Nadie coincide con esa búsqueda." : emptyMsg)+'</div>';
 }
-document.getElementById("segSeguidores").addEventListener("click", function(){ listMode="seguidores"; renderPeople(document.getElementById("search").value.trim().toLowerCase()); });
-document.getElementById("segNoBack").addEventListener("click", function(){ listMode="noback"; renderPeople(document.getElementById("search").value.trim().toLowerCase()); });
-document.getElementById("cardFollowing").addEventListener("click", function(){ listMode="noback"; go("lista"); renderPeople(document.getElementById("search").value.trim().toLowerCase()); });
+function setMode(m){ listMode=m; renderPeople(document.getElementById("search").value.trim().toLowerCase()); }
+document.getElementById("segSeguidores").addEventListener("click", function(){ setMode("seguidores"); });
+document.getElementById("segNoBack").addEventListener("click", function(){ setMode("noback"); });
+document.getElementById("segVaiven").addEventListener("click", function(){ setMode("vaiven"); });
+document.getElementById("segQuiet").addEventListener("click", function(){ setMode("quiet"); });
+document.getElementById("cardFollowing").addEventListener("click", function(){ go("lista"); setMode("noback"); });
 
 /* --- navegación --- */
 document.querySelectorAll("nav button").forEach(function(b){
@@ -243,19 +316,26 @@ document.getElementById("search").addEventListener("input", function(e){ renderP
 window.__calebReceive = function(payload){
   try{
     var data = typeof payload==="string" ? JSON.parse(payload) : payload;
-    addSnapshot(data.username||null, data.followers||[], data.following||null, "sesion");
+    addSnapshot(data.username||null, data.followers||[], data.following||null, "sesion", { deactivated:data.deactivated||[], stillThere:data.stillThere||[], interactions:data.interactions||null });
     toast("Foto guardada: "+(data.followers||[]).length+" seguidores.");
     go("inicio");
   }catch(e){ toast("La lectura llegó con un problema y no se guardó."); }
 };
 var native = window.CalebNative || null;
+function openIg(){
+  if(!(native && native.openInstagramLogin)) return false;
+  var d=diff();
+  var lostNames = d ? d.lost.map(function(u){return u.username}) : [];
+  try { native.openInstagramLogin(JSON.stringify({checkLost:lostNames})); }
+  catch(e){ native.openInstagramLogin(); }
+  return true;
+}
 document.getElementById("btnLogin").addEventListener("click", function(){
-  if(native && native.openInstagramLogin){ native.openInstagramLogin(); }
-  else toast("Esta puerta funciona en la app de Android, donde el login queda en tu teléfono.");
+  if(!openIg()) toast("Esta puerta funciona en la app de Android, donde el login queda en tu teléfono.");
 });
 document.getElementById("btnCheck").addEventListener("click", function(){
-  if(native && native.openInstagramLogin){ native.openInstagramLogin(); }
-  else if(!lastSnap()){ go("conectar"); }
+  if(openIg()) return;
+  if(!lastSnap()){ go("conectar"); }
   else toast("En el navegador usa Importar mi exportación para traer una foto nueva.");
 });
 document.getElementById("loginHint").textContent = native ? "Estás en la app de Android: el login se abre aquí mismo." : "Estás en el navegador: usa la app de Android para entrar, o importa tu exportación aquí abajo.";
@@ -266,8 +346,8 @@ function parseExport(text){
   var out=[];
   function fromEntry(e){
     var sld=(e && e.string_list_data && e.string_list_data[0]) || null;
-    if(sld && sld.value) return { username:sld.value, full_name:"" };
-    if(e && e.username) return { username:e.username, full_name:e.full_name||"" };
+    if(sld && sld.value) return { username:sld.value, full_name:"", ts:(sld.timestamp||null) };
+    if(e && e.username) return { username:e.username, full_name:e.full_name||"", ts:null };
     return null;
   }
   if(Array.isArray(data)){ data.forEach(function(e){ var u=fromEntry(e); if(u) out.push(u); }); return out; }
