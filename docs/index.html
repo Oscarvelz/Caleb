@@ -112,6 +112,7 @@
       <button class="primary" id="btnLogin" style="margin-top:10px">Entrar con mi Instagram</button>
       <p class="note" id="loginHint" style="margin-top:10px"></p>
       <p class="note" id="picStat" style="margin-top:6px"></p>
+      <p class="note" id="diagStat" style="margin-top:6px"></p>
     </div>
     <div class="card">
       <p class="step"><strong>Sin entrar: con tu exportación oficial.</strong></p>
@@ -142,6 +143,18 @@
    2) La exportación oficial de Instagram (followers_1.json / following.json).
    Cada lectura nueva es una "foto"; la app compara la última con la anterior. */
 var KEY = "caleb.v1";
+/* Diagnóstico visible: cada paso de la llegada de una lectura se anota aquí y se
+   muestra en Conectar, para no volver a adivinar dónde se pierde una foto. */
+function diag(msg){
+  try {
+    var arr = JSON.parse(localStorage.getItem("caleb.diag") || "[]");
+    arr.push(new Date().toLocaleTimeString() + " " + msg);
+    localStorage.setItem("caleb.diag", JSON.stringify(arr.slice(-8)));
+    var el = document.getElementById("diagStat");
+    if(el) el.textContent = "Diagnóstico: " + arr.join(" · ");
+  } catch(e){}
+}
+window.addEventListener("error", function(e){ diag("error de página: " + (e.message || e.type)); });
 var state = load();
 
 function load(){ try { var s = JSON.parse(localStorage.getItem(KEY)) || fresh(); if(!s.people) s.people={}; if(!("lastInteractions" in s)) s.lastInteractions=null; return s; } catch(e){ return fresh(); } }
@@ -181,7 +194,11 @@ function addSnapshot(username, followers, following, source, extras){
   }
   if(username) state.username=username;
   state.snapshots.push({ at:nowIso, source:source||"sesion", followers:list, following:fol });
-  if(state.snapshots.length>60) state.snapshots=state.snapshots.slice(-60);
+  if(state.snapshots.length>12) state.snapshots=state.snapshots.slice(-12);
+  /* La foto se guarda PRIMERO y sola: si algo del libro de personas falla,
+     la foto queda guardada igual y el fallo se anota en el diagnóstico. */
+  try { save(); } catch(e){ diag("guardar la foto: "+(e && e.message || e)); }
+  try {
   /* El libro de personas: la información de cada foto no se desperdicia. De las
      fotos sale desde cuándo te sigue cada quien, si se fue y volvió (vaivén), y
      si su cuenta dejó de aparecer en Instagram. */
@@ -210,7 +227,9 @@ function addSnapshot(username, followers, following, source, extras){
     (extras.stillThere||[]).forEach(function(name){ var p=state.people[name]; if(p) p.gone=false; });
     if(extras.interactions) state.lastInteractions={ at:nowIso, posts:extras.interactions.posts||0, counts:extras.interactions.counts||{} };
   }
-  save(); render();
+  } catch(e){ diag("libro de personas: "+((e && e.message) || e)); }
+  try { save(); } catch(e){ diag("guardar el libro: "+((e && e.message) || e)); }
+  render();
 }
 
 function personRow(u, note){
@@ -257,6 +276,7 @@ function render(){
     var totalPeople = snap.followers.length + (snap.following? snap.following.length : 0);
     document.getElementById("picStat").textContent = "Última foto guardada: "+totalPeople+" personas, "+withPic+" con foto de perfil.";
   } else document.getElementById("picStat").textContent = "";
+  try { var darr = JSON.parse(localStorage.getItem("caleb.diag") || "[]"); if(darr.length) document.getElementById("diagStat").textContent = "Diagnóstico: " + darr.join(" · "); } catch(e){}
   document.getElementById("lostList").innerHTML = d ? (lostReal.length? lostReal.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie te ha dejado de seguir desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
   document.getElementById("goneList").innerHTML = lostGone.length? lostGone.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie por ahora.</div>';
   document.getElementById("gainedList").innerHTML = d ? (d.gained.length? d.gained.map(personRow).join("") : '<div class="empty">Sin seguidores nuevos desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
@@ -341,11 +361,14 @@ window.__calebChunk = function(i, total, part){
 };
 window.__calebReceive = function(payload){
   try{
+    diag("llegó el paquete ("+String(payload).length+" caracteres)");
     var data = typeof payload==="string" ? JSON.parse(payload) : payload;
+    diag("paquete leído: "+(data.followers||[]).length+" seguidores, "+(data.following||[]).length+" seguidos");
     addSnapshot(data.username||null, data.followers||[], data.following||null, "sesion", { deactivated:data.deactivated||[], stillThere:data.stillThere||[], interactions:data.interactions||null });
+    diag("foto guardada; fotos en total: "+state.snapshots.length);
     toast("Foto guardada: "+(data.followers||[]).length+" seguidores.");
     go("inicio");
-  }catch(e){ toast("La lectura llegó con un problema y no se guardó."); }
+  }catch(e){ diag("la lectura no se guardó: "+((e && e.message) || e)); toast("La lectura llegó con un problema y no se guardó."); }
 };
 var native = window.CalebNative || null;
 function openIg(){
