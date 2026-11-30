@@ -326,6 +326,19 @@ window.CalebBack = function(){
 document.getElementById("search").addEventListener("input", function(e){ renderPeople(e.target.value.trim().toLowerCase()); });
 
 /* --- conexión por sesión (shell Android) --- */
+/* La lectura llega del shell en pedazos de 50 KB: el paquete entero (con las
+   fotos de casi mil personas) es demasiado grande para una sola llamada y se
+   perdía en silencio. Aquí se juntan y se procesa al completarse. */
+var __calebParts=null;
+window.__calebChunk = function(i, total, part){
+  if(!__calebParts || __calebParts.total!==total) __calebParts={ total:total, parts:{}, n:0 };
+  if(!__calebParts.parts[i]){ __calebParts.parts[i]=part; __calebParts.n++; }
+  if(__calebParts.n>=total){
+    var full=""; for(var k=0;k<total;k++) full+=__calebParts.parts[k];
+    __calebParts=null;
+    window.__calebReceive(full);
+  }
+};
 window.__calebReceive = function(payload){
   try{
     var data = typeof payload==="string" ? JSON.parse(payload) : payload;

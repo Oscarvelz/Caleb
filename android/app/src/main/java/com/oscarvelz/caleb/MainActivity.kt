@@ -102,6 +102,7 @@ class MainActivity : Activity() {
             }
             override fun onPageFinished(v: WebView, url: String?) {
                 trusted = url != null && isApp(Uri.parse(url)); pageReady = trusted
+                if (pageReady) pendingPayload?.let { val p = it; pendingPayload = null; deliver(p) }
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (!r.isForMainFrame) return
@@ -151,6 +152,25 @@ class MainActivity : Activity() {
         checkUpdate()
     }
 
+    @Volatile private var pendingPayload: String? = null
+
+    /* La lectura vuelve de IgLoginActivity como un JSON que puede pasar de 400 KB
+       (las fotos de casi mil personas). Una sola llamada gigante a la página se
+       perdía en silencio y la foto nueva nunca se guardaba: ahora viaja en pedazos
+       de 50 KB que la web junta, y si la página aún no está lista, espera a que lo
+       esté en vez de perderse. */
+    private fun deliver(payload: String) {
+        if (!pageReady) { pendingPayload = payload; return }
+        val chunk = 50_000
+        val total = (payload.length + chunk - 1) / chunk
+        var i = 0
+        while (i < total) {
+            val part = payload.substring(i * chunk, minOf((i + 1) * chunk, payload.length))
+            web.evaluateJavascript("window.__calebChunk && window.__calebChunk($i, $total, " + JSONObject.quote(part) + ")", null)
+            i++
+        }
+    }
+
     private fun isApp(u: Uri): Boolean {
         val s = u.scheme ?: return false
         if (s == "blob" || s == "data" || s == "about") return true
@@ -180,10 +200,7 @@ class MainActivity : Activity() {
             RQ_IG -> {
                 if (rc == RESULT_OK) {
                     val payload = d?.getStringExtra(IgLoginActivity.EXTRA_DATA)
-                    if (!payload.isNullOrBlank() && pageReady) {
-                        // JSONObject.quote deja el JSON como un literal de cadena JS seguro.
-                        web.evaluateJavascript("window.__calebReceive && window.__calebReceive(" + JSONObject.quote(payload) + ")", null)
-                    }
+                    if (!payload.isNullOrBlank()) deliver(payload)
                 }
             }
             else -> super.onActivityResult(rq, rc, d)
