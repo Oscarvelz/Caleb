@@ -153,6 +153,7 @@ class MainActivity : Activity() {
     }
 
     @Volatile private var pendingPayload: String? = null
+    @Volatile private var pendingPull: String? = null
 
     /* La lectura vuelve de IgLoginActivity como un JSON que puede pasar de 400 KB
        (las fotos de casi mil personas). Una sola llamada gigante a la página se
@@ -200,7 +201,14 @@ class MainActivity : Activity() {
             RQ_IG -> {
                 if (rc == RESULT_OK) {
                     val payload = d?.getStringExtra(IgLoginActivity.EXTRA_DATA)
-                    if (!payload.isNullOrBlank()) deliver(payload)
+                    if (!payload.isNullOrBlank()) {
+                        // Doble vía: el shell ofrece el paquete y la página lo recoge
+                        // por el puente (takePayload), que no depende de que la página
+                        // esté lista ni de llamadas gigantes. Los pedazos quedan como
+                        // vía rápida; la página ignora el paquete si llega dos veces.
+                        pendingPull = payload
+                        deliver(payload)
+                    }
                 }
             }
             else -> super.onActivityResult(rq, rc, d)
@@ -220,6 +228,12 @@ class MainActivity : Activity() {
             // comparación, para comprobar si su cuenta sigue existiendo en Instagram.
             IgLoginActivity.pendingCheckLost = data ?: ""
             runOnUiThread { startActivityForResult(Intent(this@MainActivity, IgLoginActivity::class.java), RQ_IG) }
+        }
+
+        @JavascriptInterface fun takePayload(): String {
+            val p = pendingPull ?: return ""
+            pendingPull = null
+            return p
         }
 
         @JavascriptInterface fun atRoot(msg: String) {
