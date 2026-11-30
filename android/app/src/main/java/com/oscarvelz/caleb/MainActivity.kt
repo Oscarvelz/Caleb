@@ -161,7 +161,16 @@ class MainActivity : Activity() {
        de 50 KB que la web junta, y si la página aún no está lista, espera a que lo
        esté en vez de perderse. */
     private fun deliver(payload: String) {
-        if (!pageReady) { pendingPayload = payload; return }
+        if (!pageReady) {
+            pendingPayload = payload
+            // La página puede no navegar más; sin este reintento el paquete
+            // esperaría un onPageFinished que nunca llega.
+            web.postDelayed({
+                val p = pendingPayload
+                if (p != null && pageReady) { pendingPayload = null; deliver(p) }
+            }, 1200)
+            return
+        }
         val chunk = 50_000
         val total = (payload.length + chunk - 1) / chunk
         var i = 0
@@ -200,15 +209,16 @@ class MainActivity : Activity() {
             }
             RQ_IG -> {
                 if (rc == RESULT_OK) {
-                    val payload = d?.getStringExtra(IgLoginActivity.EXTRA_DATA)
-                    if (!payload.isNullOrBlank()) {
-                        // Doble vía: el shell ofrece el paquete y la página lo recoge
-                        // por el puente (takePayload), que no depende de que la página
-                        // esté lista ni de llamadas gigantes. Los pedazos quedan como
-                        // vía rápida; la página ignora el paquete si llega dos veces.
-                        pendingPull = payload
-                        deliver(payload)
+                    var payload = d?.getStringExtra(IgLoginActivity.EXTRA_DATA)
+                    val path = d?.getStringExtra(IgLoginActivity.EXTRA_PATH)
+                    if (payload.isNullOrBlank() && !path.isNullOrBlank()) {
+                        try {
+                            val f = java.io.File(path)
+                            payload = f.readText()
+                            f.delete()
+                        } catch (_: Exception) {}
                     }
+                    if (!payload.isNullOrBlank()) deliver(payload)
                 }
             }
             else -> super.onActivityResult(rq, rc, d)

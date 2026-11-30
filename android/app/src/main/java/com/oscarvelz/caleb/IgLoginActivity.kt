@@ -33,6 +33,7 @@ class IgLoginActivity : Activity() {
 
     companion object {
         const val EXTRA_DATA = "igdata"
+        const val EXTRA_PATH = "igpath"
         private const val LOGIN_URL = "https://www.instagram.com/accounts/login/"
         @Volatile var pendingCheckLost: String = ""
     }
@@ -124,7 +125,19 @@ class IgLoginActivity : Activity() {
         @JavascriptInterface fun onData(json: String) {
             runOnUiThread {
                 reading = false
-                val back = Intent().putExtra(EXTRA_DATA, json)
+                // El paquete NO viaja dentro del Intent: con las fotos pasa de
+                // 400 KB y el canal de resultados de Android tiene un tope cercano
+                // (la cadena en memoria ocupa el doble), así que el resultado se
+                // perdía entero y la otra pantalla nunca se enteraba. Viaja en un
+                // archivo del propio almacenamiento de la app y el Intent solo
+                // lleva la ruta.
+                val back = try {
+                    val f = java.io.File(cacheDir, "caleb-last-read.json")
+                    f.writeText(json)
+                    Intent().putExtra(EXTRA_PATH, f.absolutePath)
+                } catch (e: Exception) {
+                    Intent().putExtra(EXTRA_DATA, json)
+                }
                 setResult(RESULT_OK, back)
                 Toast.makeText(this@IgLoginActivity, "Lista leída.", Toast.LENGTH_SHORT).show()
                 finish()
