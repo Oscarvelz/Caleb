@@ -295,7 +295,7 @@ function render(){
     document.getElementById("picStat").textContent = "Última foto guardada: "+totalPeople+" personas; con foto de perfil en el libro: "+withPic+".";
   } else document.getElementById("picStat").textContent = "";
   if(__diagArr.length) document.getElementById("diagStat").textContent = "Diagnóstico: " + __diagArr.join(" · ");
-  document.getElementById("verStat").textContent = "Caleb web 1.3.0" + (window.CalebNative && window.CalebNative.version ? " · app "+window.CalebNative.version() : " · navegador");
+  document.getElementById("verStat").textContent = "Caleb web 1.3.1" + (window.CalebNative && window.CalebNative.version ? " · app "+window.CalebNative.version() : " · navegador");
   muestraBitacora();
   document.getElementById("lostList").innerHTML = d ? (lostReal.length? lostReal.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie te ha dejado de seguir desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
   document.getElementById("goneList").innerHTML = lostGone.length? lostGone.map(function(u){ return personRow(u); }).join("") : '<div class="empty">Nadie por ahora.</div>';
@@ -404,31 +404,44 @@ window.__calebReceive = function(payload){
   }catch(e){ diag("la lectura no se guardó: "+((e && e.message) || e)); anotar("ERROR al procesar la lectura: "+((e && e.message) || e)); toast("La lectura llegó con un problema y no se guardó."); return false; }
 };
 var __recogiendo=false;
-function recogeBuzon(){
+async function recogeBuzon(){
   if(__recogiendo || !native || !native.buzon) return;
   var lista=""; try{ lista=native.buzon()||""; }catch(e){ return; }
   muestraBitacora();
   if(!lista) return;
   __recogiendo=true;
   try{
-    lista.split(",").forEach(function(ent){
-      var p=ent.split(":"); var id=p[0], n=parseInt(p[1]||"0",10);
-      if(!id || !n) return;
-      var full="";
-      for(var i=0;i<n;i++){ var pz=""; try{ pz=native.pedazo(id,i)||""; }catch(e){} full+=pz; }
-      anotar("lectura "+id+" recogida del buzón: "+full.length+" caracteres en "+n+" pedazos");
+    var ents=lista.split(",");
+    for(var k=0;k<ents.length;k++){
+      var p=ents[k].split(":"); var id=p[0], n=parseInt(p[1]||"0",10);
+      if(!id) continue;
+      /* Vía principal: fetch a la ruta del buzón, que el shell intercepta y
+         sirve desde el archivo (propuesta de Gro). Respaldo: pedazos por el
+         puente. Cada paso queda en la bitácora del shell. */
+      var full=null;
+      try{
+        var r=await fetch("buzon/"+id, { cache:"no-store" });
+        if(r.ok){ full=await r.text(); anotar("lectura "+id+" recogida por fetch: "+full.length+" caracteres"); }
+        else anotar("fetch de la lectura "+id+" devolvió "+r.status+"; se intenta por pedazos");
+      }catch(e){ anotar("fetch de la lectura "+id+" falló ("+((e&&e.message)||e)+"); se intenta por pedazos"); }
+      if(full===null && n>0){
+        full="";
+        for(var i=0;i<n;i++){ var pz=""; try{ pz=native.pedazo(id,i)||""; }catch(e){} full+=pz; }
+        anotar("lectura "+id+" recogida por pedazos: "+full.length+" caracteres en "+n);
+      }
+      if(full===null){ anotar("la lectura "+id+" no se pudo recoger por ninguna vía"); continue; }
       var ok=false;
       try{ ok = window.__calebReceive(full) === true; }catch(e){ anotar("ERROR al procesar la lectura "+id+": "+((e&&e.message)||e)); }
       if(ok){
         var ac=false; try{ ac=native.acuse(id, full.length); }catch(e){}
         anotar("acuse de la lectura "+id+": "+(ac?"aceptado":"RECHAZADO"));
       } else anotar("la lectura "+id+" NO se acusó: queda en el buzón y se reintenta sola");
-    });
+    }
   } finally { __recogiendo=false; muestraBitacora(); }
 }
 setInterval(recogeBuzon, 2000);
 document.addEventListener("visibilitychange", function(){ if(!document.hidden) recogeBuzon(); });
-anotar("página cargada (web 1.3.0)");
+anotar("página cargada (web 1.3.1)");
 function openIg(){
   if(!(native && native.openInstagramLogin)) return false;
   var d=diff();

@@ -97,6 +97,24 @@ class MainActivity : Activity() {
                 if (isApp(r.url)) return false
                 openOutside(r.url); return true
             }
+            /* La página recoge la lectura con fetch a /Caleb/buzon/<id> y el shell
+               responde con el archivo del buzón (propuesta de Gro, 2026-11-30):
+               el cuerpo entero viaja como respuesta de red, sin pasar por el
+               puente en pedazos. Cada pedido queda anotado en la bitácora. */
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
+                val u = r.url
+                if (u.host == "oscarvelz.github.io" && (u.path ?: "").startsWith("/Caleb/buzon/")) {
+                    val id = (u.path ?: "").removePrefix("/Caleb/buzon/")
+                    val f = java.io.File(filesDir, "buzon/lectura-$id.json")
+                    if (f.exists()) {
+                        Buzon.anotar(filesDir, "shell: la página pidió la lectura $id por fetch; se sirve el archivo (${f.length()} bytes)")
+                        return WebResourceResponse("application/json", "utf-8", f.inputStream())
+                    }
+                    Buzon.anotar(filesDir, "shell: la página pidió la lectura $id por fetch pero el archivo no está")
+                    return WebResourceResponse("application/json", "utf-8", 404, "Not Found", null, java.io.ByteArrayInputStream(ByteArray(0)))
+                }
+                return null
+            }
             override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 trusted = url != null && isApp(Uri.parse(url)); pageReady = false
             }
@@ -148,6 +166,7 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean("cachefix-1102", true).apply()
         }
         if (state != null) web.restoreState(state) else web.loadUrl(home)
+        Buzon.anotar(filesDir, "shell: MainActivity abierta" + if (state != null) " (recreada)" else "")
         checkUpdate()
     }
 
