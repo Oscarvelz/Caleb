@@ -80,9 +80,28 @@ class IgLoginActivity : Activity() {
     }
 
     private fun startRead() {
+        // La identidad sale de las cookies de la propia sesión (ds_user_id), leídas por el
+        // shell: el endpoint current_user devuelve 400 desde el contexto web y ya no se usa.
+        // El csrftoken de la cookie acompaña a las peticiones, como hace la propia web.
+        val raw = CookieManager.getInstance().getCookie("https://www.instagram.com") ?: ""
+        var pk = ""; var csrf = ""
+        for (part in raw.split(";")) {
+            val kv = part.trim().split("=", limit = 2)
+            if (kv.size == 2) {
+                if (kv[0] == "ds_user_id") pk = kv[1]
+                if (kv[0] == "csrftoken") csrf = kv[1]
+            }
+        }
+        if (pk.isBlank()) {
+            status.text = "Todavía no se ve tu sesión. Termina de entrar a Instagram y vuelve a tocar el botón."
+            return
+        }
         reading = true
         status.text = "Leyendo tu lista con tu sesión. Puede tardar un poco en cuentas grandes…"
-        web.evaluateJavascript(READER_JS, null)
+        val js = READER_JS
+            .replace("__PK__", pk)
+            .replace("__CSRF__", csrf)
+        web.evaluateJavascript(js, null)
     }
 
     inner class IgBridge {
@@ -118,14 +137,13 @@ class IgLoginActivity : Activity() {
 private const val READER_JS = """
 (async () => {
   try {
-    const H = {'x-ig-app-id':'936619743392459'};
-    const meRes = await fetch('https://www.instagram.com/api/v1/accounts/current_user/?edit=true', {credentials:'include', headers:H});
-    if (!meRes.ok) throw new Error('HTTP ' + meRes.status + ' en tu cuenta. ¿Ya entraste?');
-    const me = await meRes.json();
-    const user = me.user || me;
-    const pk = user.pk || user.id;
-    const username = user.username || '';
-    if (!pk) throw new Error('No se encontró tu cuenta. ¿Ya entraste?');
+    const pk = '__PK__';
+    const H = {'x-ig-app-id':'936619743392459', 'x-csrftoken':'__CSRF__'};
+    let username = '';
+    try {
+      const infoRes = await fetch('https://www.instagram.com/api/v1/users/' + pk + '/info/', {credentials:'include', headers:H});
+      if (infoRes.ok) { const info = await infoRes.json(); username = (info.user || {}).username || ''; }
+    } catch (e) {}
     async function list(kind) {
       let out = [], maxId = '';
       for (let page = 0; page < 300; page++) {
