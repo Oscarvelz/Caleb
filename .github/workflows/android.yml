@@ -1,0 +1,70 @@
+# Caleb para Android (WebView, paquete com.oscarvelz.caleb). Corre solo en la rama main
+# cuando cambia android/ (o a mano); solo construye el APK, nunca toca docs/ (GitHub Pages).
+# La llave de firma NO vive en este repo público. CALEB_KS_B64 (base64 del PKCS12) y
+# CALEB_KS_PASS viven como secretos del environment «release»: con ellos, CI firma y publica
+# el release android-<run> con Caleb.apk. Sin ellos sube un artefacto sin firmar, que se
+# firma en privado con la misma llave y se publica como release android-N.
+# versionCode = el número de corrida de Actions. Cada actualización debe firmarse con la misma
+# llave o Android la rechaza.
+name: Caleb para Android
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: caleb-android
+  cancel-in-progress: false
+jobs:
+  build:
+    environment: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Llave de firma (solo si existen los secretos)
+        env:
+          KS_B64: ${{ secrets.CALEB_KS_B64 }}
+          KS_PASS: ${{ secrets.CALEB_KS_PASS }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/caleb.p12"
+            echo "CALEB_KS_FILE=$RUNNER_TEMP/caleb.p12" >> "$GITHUB_ENV"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "SIGNED=0" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+        env:
+          CALEB_KS_PASS: ${{ secrets.CALEB_KS_PASS }}
+          VERSION_CODE: ${{ github.run_number }}
+      - name: Collect
+        run: |
+          ls -la android/app/build/outputs/apk/release/
+          if [ "$SIGNED" = "1" ]; then cp android/app/build/outputs/apk/release/app-release.apk Caleb.apk
+          else cp android/app/build/outputs/apk/release/app-release-unsigned.apk Caleb-unsigned.apk; fi
+          rm -f "$RUNNER_TEMP/caleb.p12"
+      - name: APK sin firmar (se firma en privado después)
+        if: env.SIGNED != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: caleb-unsigned-${{ github.run_number }}
+          path: Caleb-unsigned.apk
+          retention-days: 14
+      - name: Release
+        if: env.SIGNED == '1'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Caleb para Android ${{ github.run_number }}
+          body: Instala Caleb.apk en el teléfono. La app abre https://oscarvelz.github.io/Caleb/ con su propio almacenamiento; tus fotos de la lista se quedan en tu teléfono.
+          files: Caleb.apk
+          make_latest: 'true'

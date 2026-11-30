@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Caleb</title>
+<meta name="theme-color" content="#1F3D2B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root{
+    --bg:#F7F3EC; --surface:#FFFDF8; --ink:#1C2321; --muted:#7C7466;
+    --pine:#1F3D2B; --brass:#8A6524; --tint:rgba(166,124,46,.13); --tint-border:rgba(166,124,46,.45);
+    --line:#E7DFCF; --good:#2F6B45; --bad:#A34A2A;
+    --radius:20px;
+    --shadow:0 1px 2px rgba(28,35,33,.05), 0 10px 26px -14px rgba(28,35,33,.28), inset 0 1px 0 rgba(255,255,255,.9);
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+  header{padding:26px 20px 10px}
+  h1{font-family:var(--serif); font-size:32px; font-weight:600; margin:0 0 4px; letter-spacing:.01em; color:var(--pine)}
+  .sub{color:var(--muted); font-size:14px}
+  main{padding:12px 16px 96px; max-width:560px; margin:0 auto}
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:18px; margin:0 0 12px; box-shadow:var(--shadow)}
+  .card.tint{background:var(--tint); border-color:var(--tint-border); box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
+  .big{font-family:var(--serif); font-size:42px; font-weight:600; letter-spacing:.01em; color:var(--pine)}
+  .row{display:flex; gap:12px}
+  .row>.card{flex:1}
+  .label{font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:4px}
+  .num{font-family:var(--serif); font-size:24px; font-weight:600}
+  .num.bad{color:var(--bad)} .num.good{color:var(--good)}
+  button{font:inherit; border:0; border-radius:14px; padding:14px 16px; cursor:pointer; width:100%}
+  .primary{background:var(--pine); color:#F7F3EC; font-weight:600; box-shadow:0 8px 20px -10px rgba(31,61,43,.7)}
+  .soft{background:var(--tint); color:var(--brass); font-weight:600; border:1px solid var(--tint-border)}
+  .ghost{background:transparent; color:var(--muted); border:1px solid var(--line)}
+  .person{display:flex; align-items:center; gap:12px; padding:10px 2px; border-bottom:1px solid var(--line)}
+  .person:last-child{border-bottom:0}
+  .avatar{width:40px; height:40px; border-radius:50%; background:var(--tint); border:1px solid var(--tint-border); color:var(--brass); display:flex; align-items:center; justify-content:center; font-weight:700; flex:none}
+  .person .u{font-weight:600} .person .n{color:var(--muted); font-size:13px}
+  .empty{color:var(--muted); text-align:center; padding:22px 10px}
+  input[type=search]{width:100%; font:inherit; padding:12px 14px; border-radius:14px; border:1px solid var(--line); background:var(--surface); margin-bottom:12px; box-shadow:var(--shadow)}
+  nav{position:fixed; left:0; right:0; bottom:0; background:var(--surface); border-top:1px solid var(--line); display:flex; padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+  nav button{background:transparent; color:var(--muted); font-size:12px; padding:8px 4px; border-radius:12px}
+  nav button.on{color:var(--brass); background:var(--tint); font-weight:700}
+  .view{display:none} .view.on{display:block}
+  .note{font-size:13px; color:var(--muted)}
+  .step{margin:0 0 8px}
+  #toast{position:fixed; left:16px; right:16px; bottom:92px; background:var(--pine); color:#F7F3EC; border-radius:14px; padding:12px 16px; display:none; text-align:center; box-shadow:0 12px 28px -12px rgba(31,61,43,.8)}
+  h2{font-family:var(--serif); font-size:21px; font-weight:600; color:var(--pine); margin:6px 0 10px}
+  a{color:var(--brass)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Caleb</h1>
+  <div class="sub">Quién te dejó de seguir en Instagram, y quién volvió.</div>
+  <div class="sub" id="accountLine">Sin cuenta conectada todavía</div>
+</header>
+<main>
+  <section class="view on" id="view-inicio">
+    <div class="card tint">
+      <div class="label">Seguidores en la última foto</div>
+      <div class="big" id="statFollowers">—</div>
+      <div class="note" id="statWhen">Conecta tu cuenta para tomar la primera foto de tu lista.</div>
+    </div>
+    <div class="row">
+      <div class="card"><div class="label">Te dejaron de seguir</div><div class="num bad" id="statLost">—</div></div>
+      <div class="card"><div class="label">Seguidores nuevos</div><div class="num good" id="statGained">—</div></div>
+    </div>
+    <div class="card">
+      <div class="label">Sigues a</div><div class="num" id="statFollowing">—</div>
+      <div class="note" id="statNoBack"></div>
+    </div>
+    <button class="primary" id="btnCheck">Revisar ahora</button>
+    <p class="note" style="margin-top:10px">Revisar toma una foto nueva de tu lista, con tu sesión, y la compara con la anterior. Solo en tu teléfono.</p>
+  </section>
+
+  <section class="view" id="view-bajas">
+    <h2>Te dejaron de seguir</h2>
+    <div class="card" id="lostList"><div class="empty">Todavía no hay una comparación.</div></div>
+    <h2>Seguidores nuevos</h2>
+    <div class="card" id="gainedList"><div class="empty">Todavía no hay una comparación.</div></div>
+  </section>
+
+  <section class="view" id="view-lista">
+    <h2>Tu lista</h2>
+    <input type="search" id="search" placeholder="Buscar por nombre o usuario">
+    <div class="card" id="peopleList"><div class="empty">Sin lista todavía.</div></div>
+  </section>
+
+  <section class="view" id="view-conectar">
+    <h2>Conectar mi Instagram</h2>
+    <div class="card">
+      <p class="step"><strong>Con tu cuenta, en tu teléfono.</strong></p>
+      <p class="note">Entras en la pantalla oficial de Instagram dentro de la app de Android. Tu contraseña la recibe solo Instagram: esta app no la ve, no la guarda y no la manda a ningún servidor. La lista se guarda solo en tu teléfono.</p>
+      <button class="primary" id="btnLogin" style="margin-top:10px">Entrar con mi Instagram</button>
+      <p class="note" id="loginHint" style="margin-top:10px"></p>
+    </div>
+    <div class="card">
+      <p class="step"><strong>Sin entrar: con tu exportación oficial.</strong></p>
+      <p class="note">En Instagram: Centro de cuentas, Tu información y permisos, Exportar tu información, parte Seguidores y seguidos, formato JSON. Cuando te llegue, importa aquí los archivos <em>followers_1.json</em> y <em>following.json</em>.</p>
+      <input type="file" id="fileImport" accept=".json,application/json" multiple hidden>
+      <button class="soft" id="btnImport" style="margin-top:10px">Importar mi exportación</button>
+    </div>
+    <div class="card">
+      <p class="step"><strong>Borrar todo</strong></p>
+      <p class="note">Borra la cuenta, las fotos y el historial guardados en este teléfono.</p>
+      <button class="ghost" id="btnWipe" style="margin-top:10px">Borrar mis datos de esta app</button>
+    </div>
+  </section>
+</main>
+<nav>
+  <button data-view="inicio" class="on">Inicio</button>
+  <button data-view="bajas">Bajas</button>
+  <button data-view="lista">Mi lista</button>
+  <button data-view="conectar">Conectar</button>
+</nav>
+<div id="toast"></div>
+<script>
+"use strict";
+/* Caleb — todo vive en este teléfono (localStorage). Sin servidor.
+   Fuentes de la lista, en orden:
+   1) El shell Android: la persona entra a Instagram dentro de la app y el
+      shell lee SU lista con SU sesión y la entrega por __calebReceive.
+   2) La exportación oficial de Instagram (followers_1.json / following.json).
+   Cada lectura nueva es una "foto"; la app compara la última con la anterior. */
+var KEY = "caleb.v1";
+var state = load();
+
+function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch(e){ return fresh(); } }
+function fresh(){ return { username:null, snapshots:[] }; }
+function save(){ localStorage.setItem(KEY, JSON.stringify(state)); }
+function toast(msg){ var t=document.getElementById("toast"); t.textContent=msg; t.style.display="block"; setTimeout(function(){t.style.display="none"},3200); }
+
+function lastSnap(){ return state.snapshots[state.snapshots.length-1] || null; }
+function prevSnap(){ return state.snapshots[state.snapshots.length-2] || null; }
+function diff(){
+  var a=prevSnap(), b=lastSnap(); if(!a||!b) return null;
+  var inA={}, inB={};
+  a.followers.forEach(function(u){inA[u.username]=u});
+  b.followers.forEach(function(u){inB[u.username]=u});
+  return {
+    lost: a.followers.filter(function(u){return !inB[u.username]}),
+    gained: b.followers.filter(function(u){return !inA[u.username]})
+  };
+}
+function addSnapshot(username, followers, following, source){
+  var clean={}, list=[];
+  (followers||[]).forEach(function(u){
+    var name=(typeof u==="string"?u:(u.username||"")).trim().toLowerCase();
+    if(!name||clean[name]) return; clean[name]=1;
+    list.push({username:name, full_name:(u.full_name||u.fullName||"")});
+  });
+  var fol=null;
+  if(following){
+    var seen={}, fl=[];
+    following.forEach(function(u){
+      var name=(typeof u==="string"?u:(u.username||"")).trim().toLowerCase();
+      if(!name||seen[name]) return; seen[name]=1; fl.push({username:name, full_name:(u.full_name||u.fullName||"")});
+    });
+    fol=fl;
+  }
+  if(username) state.username=username;
+  state.snapshots.push({ at:new Date().toISOString(), source:source||"sesion", followers:list, following:fol });
+  if(state.snapshots.length>60) state.snapshots=state.snapshots.slice(-60);
+  save(); render();
+}
+
+function personRow(u){
+  var initial=(u.username||"?").charAt(0).toUpperCase();
+  return '<div class="person"><div class="avatar">'+initial+'</div><div><div class="u">'+escapeHtml(u.username)+'</div>'+(u.full_name?'<div class="n">'+escapeHtml(u.full_name)+'</div>':"")+'</div></div>';
+}
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]}); }
+
+function render(){
+  var snap=lastSnap(), d=diff();
+  document.getElementById("accountLine").textContent = state.username ? "@"+state.username+" · tus datos viven solo en este teléfono" : "Sin cuenta conectada todavía";
+  document.getElementById("statFollowers").textContent = snap ? snap.followers.length : "—";
+  document.getElementById("statWhen").textContent = snap ? "Última foto: "+new Date(snap.at).toLocaleString() : "Conecta tu cuenta para tomar la primera foto de tu lista.";
+  document.getElementById("statLost").textContent = d ? d.lost.length : "—";
+  document.getElementById("statGained").textContent = d ? d.gained.length : "—";
+  var fol = snap && snap.following ? snap.following : null;
+  document.getElementById("statFollowing").textContent = fol ? fol.length : "—";
+  if(snap && fol){
+    var back={}; snap.followers.forEach(function(u){back[u.username]=1});
+    var nb = fol.filter(function(u){return !back[u.username]}).length;
+    document.getElementById("statNoBack").textContent = nb===1 ? "1 de ellos no te sigue de vuelta." : nb+" de ellos no te siguen de vuelta.";
+  } else document.getElementById("statNoBack").textContent = "";
+  document.getElementById("lostList").innerHTML = d ? (d.lost.length? d.lost.map(personRow).join("") : '<div class="empty">Nadie te ha dejado de seguir desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
+  document.getElementById("gainedList").innerHTML = d ? (d.gained.length? d.gained.map(personRow).join("") : '<div class="empty">Sin seguidores nuevos desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
+  renderPeople("");
+}
+function renderPeople(q){
+  var snap=lastSnap(), box=document.getElementById("peopleList");
+  if(!snap){ box.innerHTML='<div class="empty">Sin lista todavía.</div>'; return; }
+  var list=snap.followers.filter(function(u){ return !q || u.username.indexOf(q)>-1 || (u.full_name||"").toLowerCase().indexOf(q)>-1; });
+  box.innerHTML = list.length? list.slice(0,400).map(personRow).join("") : '<div class="empty">Nadie coincide con esa búsqueda.</div>';
+}
+
+/* --- navegación --- */
+document.querySelectorAll("nav button").forEach(function(b){
+  b.addEventListener("click", function(){
+    document.querySelectorAll("nav button").forEach(function(x){x.classList.remove("on")});
+    document.querySelectorAll(".view").forEach(function(x){x.classList.remove("on")});
+    b.classList.add("on");
+    document.getElementById("view-"+b.dataset.view).classList.add("on");
+  });
+});
+function go(view){ document.querySelector('nav button[data-view="'+view+'"]').click(); }
+document.getElementById("search").addEventListener("input", function(e){ renderPeople(e.target.value.trim().toLowerCase()); });
+
+/* --- conexión por sesión (shell Android) --- */
+window.__calebReceive = function(payload){
+  try{
+    var data = typeof payload==="string" ? JSON.parse(payload) : payload;
+    addSnapshot(data.username||null, data.followers||[], data.following||null, "sesion");
+    toast("Foto guardada: "+(data.followers||[]).length+" seguidores.");
+    go("inicio");
+  }catch(e){ toast("La lectura llegó con un problema y no se guardó."); }
+};
+var native = window.CalebNative || null;
+document.getElementById("btnLogin").addEventListener("click", function(){
+  if(native && native.openInstagramLogin){ native.openInstagramLogin(); }
+  else toast("Esta puerta funciona en la app de Android, donde el login queda en tu teléfono.");
+});
+document.getElementById("btnCheck").addEventListener("click", function(){
+  if(native && native.openInstagramLogin){ native.openInstagramLogin(); }
+  else if(!lastSnap()){ go("conectar"); }
+  else toast("En el navegador usa Importar mi exportación para traer una foto nueva.");
+});
+document.getElementById("loginHint").textContent = native ? "Estás en la app de Android: el login se abre aquí mismo." : "Estás en el navegador: usa la app de Android para entrar, o importa tu exportación aquí abajo.";
+
+/* --- importación oficial --- */
+function parseExport(text){
+  var data; try{ data=JSON.parse(text); }catch(e){ return null; }
+  var out=[];
+  function fromEntry(e){
+    var sld=(e && e.string_list_data && e.string_list_data[0]) || null;
+    if(sld && sld.value) return { username:sld.value, full_name:"" };
+    if(e && e.username) return { username:e.username, full_name:e.full_name||"" };
+    return null;
+  }
+  if(Array.isArray(data)){ data.forEach(function(e){ var u=fromEntry(e); if(u) out.push(u); }); return out; }
+  var keys=["relationships_followers","relationships_following"];
+  for(var i=0;i<keys.length;i++){ if(Array.isArray(data[keys[i]])){ data[keys[i]].forEach(function(e){ var u=fromEntry(e); if(u) out.push(u); }); return out; } }
+  if(Array.isArray(data.followers)) return data.followers.map(fromEntry).filter(Boolean);
+  return out;
+}
+document.getElementById("btnImport").addEventListener("click", function(){ document.getElementById("fileImport").click(); });
+document.getElementById("fileImport").addEventListener("change", function(e){
+  var files=Array.prototype.slice.call(e.target.files||[]);
+  if(!files.length) return;
+  var followers=null, following=null, pending=files.length;
+  files.forEach(function(f){
+    var r=new FileReader();
+    r.onload=function(){
+      var list=parseExport(String(r.result||""));
+      if(/following/i.test(f.name) && !/followers/i.test(f.name)) following=list; else followers=list;
+      if(--pending===0){
+        if(!followers && !following){ toast("Esos archivos no traen una lista que pueda leer."); return; }
+        var base=lastSnap();
+        addSnapshot(state.username, followers||(base?base.followers:[]), following||(base?base.following:null), "exportacion");
+        toast("Exportación importada y comparada.");
+        go("inicio");
+      }
+    };
+    r.readAsText(f);
+  });
+  e.target.value="";
+});
+
+/* --- borrar --- */
+document.getElementById("btnWipe").addEventListener("click", function(){
+  if(confirm("¿Borrar la cuenta, las fotos y el historial de esta app en este teléfono?")){
+    state=fresh(); save(); render(); toast("Datos borrados de esta app.");
+  }
+});
+
+if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(function(){}); }
+render();
+</script>
+</body>
+</html>
