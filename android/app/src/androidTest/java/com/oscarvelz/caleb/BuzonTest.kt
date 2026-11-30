@@ -57,7 +57,7 @@ class BuzonTest {
         assertTrue("el archivo sigue tras el acuse malo", File(ctx.filesDir, "buzon/lectura-$id.json").exists())
         assertTrue("el acuse con el largo exacto borra", Buzon.acuse(ctx.filesDir, id, payload.length))
         assertFalse("el archivo ya no está tras el acuse bueno", File(ctx.filesDir, "buzon/lectura-$id.json").exists())
-        assertTrue("la bitácora cuenta los pasos", Buzon.bitacora(ctx.filesDir).contains("lectura $id escrita"))
+        assertTrue("la bitácora cuenta los pasos", Buzon.bitacora(ctx.filesDir).contains("lectura $id escrito en el buzón"))
         // Los resultados de acciones viajan por el mismo buzón, con su clase.
         val res = "{\"type\":\"unfollow\",\"username\":\"seguido_1\",\"ok\":true,\"detail\":\"ok\"}"
         val rid = Buzon.escribir(ctx.filesDir, res, "resultado")
