@@ -39,6 +39,10 @@
   .person:last-child{border-bottom:0}
   .avatar{width:40px; height:40px; border-radius:50%; background:var(--tint); border:1px solid var(--tint-border); color:var(--brass); display:flex; align-items:center; justify-content:center; font-weight:700; flex:none}
   .person .u{font-weight:600} .person .n{color:var(--muted); font-size:13px}
+  a.person{text-decoration:none; color:inherit}
+  .seg{display:flex; gap:0; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:4px; margin-bottom:12px; box-shadow:var(--shadow)}
+  .seg button{background:transparent; color:var(--muted); padding:9px 10px; border-radius:10px; font-size:14px}
+  .seg button.on{background:var(--pine); color:#F7F3EC; font-weight:600}
   .empty{color:var(--muted); text-align:center; padding:22px 10px}
   input[type=search]{width:100%; font:inherit; padding:12px 14px; border-radius:14px; border:1px solid var(--line); background:var(--surface); margin-bottom:12px; box-shadow:var(--shadow)}
   nav{position:fixed; left:0; right:0; bottom:0; background:var(--surface); border-top:1px solid var(--line); display:flex; padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
@@ -69,7 +73,7 @@
       <div class="card"><div class="label">Te dejaron de seguir</div><div class="num bad" id="statLost">—</div></div>
       <div class="card"><div class="label">Seguidores nuevos</div><div class="num good" id="statGained">—</div></div>
     </div>
-    <div class="card">
+    <div class="card" id="cardFollowing" style="cursor:pointer">
       <div class="label">Sigues a</div><div class="num" id="statFollowing">—</div>
       <div class="note" id="statNoBack"></div>
     </div>
@@ -85,7 +89,11 @@
   </section>
 
   <section class="view" id="view-lista">
-    <h2>Tu lista</h2>
+    <h2 id="listTitle">Tu lista</h2>
+    <div class="seg" role="group" aria-label="Qué lista ver">
+      <button id="segSeguidores" class="on">Seguidores</button>
+      <button id="segNoBack">No te siguen de vuelta</button>
+    </div>
     <input type="search" id="search" placeholder="Buscar por nombre o usuario">
     <div class="card" id="peopleList"><div class="empty">Sin lista todavía.</div></div>
   </section>
@@ -170,7 +178,12 @@ function addSnapshot(username, followers, following, source){
 
 function personRow(u){
   var initial=(u.username||"?").charAt(0).toUpperCase();
-  return '<div class="person"><div class="avatar">'+initial+'</div><div><div class="u">'+escapeHtml(u.username)+'</div>'+(u.full_name?'<div class="n">'+escapeHtml(u.full_name)+'</div>':"")+'</div></div>';
+  return '<a class="person" href="https://www.instagram.com/'+encodeURIComponent(u.username)+'/" target="_blank" rel="noopener"><div class="avatar">'+initial+'</div><div><div class="u">'+escapeHtml(u.username)+'</div>'+(u.full_name?'<div class="n">'+escapeHtml(u.full_name)+'</div>':"")+'</div></a>';
+}
+function notBackList(snap){
+  if(!snap || !snap.following) return [];
+  var back={}; snap.followers.forEach(function(u){back[u.username]=1});
+  return snap.following.filter(function(u){return !back[u.username]});
 }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]}); }
 
@@ -186,18 +199,26 @@ function render(){
   if(snap && fol){
     var back={}; snap.followers.forEach(function(u){back[u.username]=1});
     var nb = fol.filter(function(u){return !back[u.username]}).length;
-    document.getElementById("statNoBack").textContent = nb===1 ? "1 de ellos no te sigue de vuelta." : nb+" de ellos no te siguen de vuelta.";
+    document.getElementById("statNoBack").textContent = (nb===1 ? "1 de ellos no te sigue de vuelta." : nb+" de ellos no te siguen de vuelta.") + (nb>0 ? " Toca esta tarjeta para verlos con nombre." : "");
   } else document.getElementById("statNoBack").textContent = "";
   document.getElementById("lostList").innerHTML = d ? (d.lost.length? d.lost.map(personRow).join("") : '<div class="empty">Nadie te ha dejado de seguir desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
   document.getElementById("gainedList").innerHTML = d ? (d.gained.length? d.gained.map(personRow).join("") : '<div class="empty">Sin seguidores nuevos desde la foto anterior.</div>') : '<div class="empty">Todavía no hay una comparación.</div>';
   renderPeople("");
 }
+var listMode="seguidores";
 function renderPeople(q){
   var snap=lastSnap(), box=document.getElementById("peopleList");
-  if(!snap){ box.innerHTML='<div class="empty">Sin lista todavía.</div>'; return; }
-  var list=snap.followers.filter(function(u){ return !q || u.username.indexOf(q)>-1 || (u.full_name||"").toLowerCase().indexOf(q)>-1; });
-  box.innerHTML = list.length? list.slice(0,400).map(personRow).join("") : '<div class="empty">Nadie coincide con esa búsqueda.</div>';
+  document.getElementById("segSeguidores").classList.toggle("on", listMode==="seguidores");
+  document.getElementById("segNoBack").classList.toggle("on", listMode==="noback");
+  if(!snap){ box.innerHTML='<div class="empty">Sin lista todavía.</div>'; document.getElementById("listTitle").textContent="Tu lista"; return; }
+  var full = listMode==="noback" ? notBackList(snap) : snap.followers;
+  document.getElementById("listTitle").textContent = listMode==="noback" ? "No te siguen de vuelta ("+full.length+")" : "Tus seguidores ("+full.length+")";
+  var list=full.filter(function(u){ return !q || u.username.indexOf(q)>-1 || (u.full_name||"").toLowerCase().indexOf(q)>-1; });
+  box.innerHTML = list.length? list.slice(0,600).map(personRow).join("") : '<div class="empty">'+(q? "Nadie coincide con esa búsqueda." : (listMode==="noback" ? "Todos los que sigues te siguen de vuelta." : "Sin seguidores en la foto."))+'</div>';
 }
+document.getElementById("segSeguidores").addEventListener("click", function(){ listMode="seguidores"; renderPeople(document.getElementById("search").value.trim().toLowerCase()); });
+document.getElementById("segNoBack").addEventListener("click", function(){ listMode="noback"; renderPeople(document.getElementById("search").value.trim().toLowerCase()); });
+document.getElementById("cardFollowing").addEventListener("click", function(){ listMode="noback"; go("lista"); renderPeople(document.getElementById("search").value.trim().toLowerCase()); });
 
 /* --- navegación --- */
 document.querySelectorAll("nav button").forEach(function(b){
