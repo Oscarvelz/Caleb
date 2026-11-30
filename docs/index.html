@@ -176,7 +176,7 @@ function escapeHtml(s){ return String(s).replace(/[&<>"']/g,function(c){return {
 
 function render(){
   var snap=lastSnap(), d=diff();
-  document.getElementById("accountLine").textContent = state.username ? "@"+state.username+" · tus datos viven solo en este teléfono" : "Sin cuenta conectada todavía";
+  document.getElementById("accountLine").textContent = state.username ? "@"+state.username+" · tus datos viven solo en este teléfono" : (snap ? "Cuenta conectada · tus datos viven solo en este teléfono" : "Sin cuenta conectada todavía");
   document.getElementById("statFollowers").textContent = snap ? snap.followers.length : "—";
   document.getElementById("statWhen").textContent = snap ? "Última foto: "+new Date(snap.at).toLocaleString() : "Conecta tu cuenta para tomar la primera foto de tu lista.";
   document.getElementById("statLost").textContent = d ? d.lost.length : "—";

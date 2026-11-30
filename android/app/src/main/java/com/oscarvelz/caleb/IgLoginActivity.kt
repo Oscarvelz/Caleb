@@ -98,9 +98,18 @@ class IgLoginActivity : Activity() {
         }
         reading = true
         status.text = "Leyendo tu lista con tu sesión. Puede tardar un poco en cuentas grandes…"
+        // Nombre de vuelta: si la persona está parada en su perfil, la dirección lo trae
+        // (instagram.com/<usuario>/). Va como respaldo del nombre que devuelva la API.
+        var urlUser = ""
+        try {
+            val seg = android.net.Uri.parse(web.url ?: "").pathSegments
+            val reserved = setOf("accounts", "explore", "reels", "direct", "stories", "p", "reel", "tv", "about", "developer", "legal", "web", "graphql", "api", "oauth", "emails", "session", "challenge", "nametag")
+            if (seg.size == 1 && seg[0] !in reserved && seg[0].matches(Regex("[A-Za-z0-9._]+"))) urlUser = seg[0]
+        } catch (e: Exception) {}
         val js = READER_JS
             .replace("__PK__", pk)
             .replace("__CSRF__", csrf)
+            .replace("__URLUSER__", urlUser)
         web.evaluateJavascript(js, null)
     }
 
@@ -144,6 +153,12 @@ private const val READER_JS = """
       const infoRes = await fetch('https://www.instagram.com/api/v1/users/' + pk + '/info/', {credentials:'include', headers:H});
       if (infoRes.ok) { const info = await infoRes.json(); username = (info.user || {}).username || ''; }
     } catch (e) {}
+    if (!username) username = '__URLUSER__';
+    if (!username) {
+      // Último respaldo: la foto de perfil de la propia página trae el usuario en su texto.
+      const img = document.querySelector('img[alt*="profile picture"], img[alt*="foto del perfil"]');
+      if (img) { const m = (img.getAttribute('alt') || '').match(/([A-Za-z0-9._]+)(?:'s profile picture|.*foto del perfil.*)/); if (m) username = m[1]; }
+    }
     async function list(kind) {
       let out = [], maxId = '';
       for (let page = 0; page < 300; page++) {

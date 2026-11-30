@@ -1,5 +1,5 @@
 /* Caleb — service worker. VERSION es el sello de la publicación. */
-const VERSION = "caleb-1.1.1";
+const VERSION = "caleb-1.1.2";
 const PRECACHE = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-180.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
