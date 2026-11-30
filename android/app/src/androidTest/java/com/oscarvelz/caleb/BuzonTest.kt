@@ -80,26 +80,31 @@ class BuzonTest {
                 "la lectura siguió en el buzón tras 120 s. Bitácora:\n" + Buzon.bitacora(ctx.filesDir),
                 recogida
             )
-            // La lectura se verifica por sondeo, sin bloquear el hilo principal:
-            // el callback de evaluateJavascript llega por ese mismo hilo y un
-            // latch ahí dentro lo dejaba esperando para siempre (así cayó la
-            // primera corrida de esta prueba, con la recogida ya hecha).
+            // La bitácora es la primera prueba: la escribe la propia página al
+            // guardar, y no depende del estado en que quedó el WebView tras la
+            // recreación (que puede dejar la vista restaurada en blanco, donde
+            // ni el localStorage responde: así cayó la sonda de la corrida 13
+            // con la recogida y el acuse ya hechos).
+            val bit = Buzon.bitacora(ctx.filesDir)
+            assertTrue("la bitácora muestra la foto guardada:\n$bit", bit.contains("foto guardada y verificada"))
+            assertTrue("la bitácora muestra el acuse:\n$bit", bit.contains("acuse de la lectura $id: aceptado"))
+            // Y la foto se confirma en el almacenamiento de una página recién
+            // cargada, por sondeo y sin bloquear el hilo principal (el callback
+            // de evaluateJavascript llega por ese mismo hilo).
+            sc.onActivity { a -> a.runOnUiThread { a.web.loadUrl("https://oscarvelz.github.io/Caleb/") } }
             val crudo = java.util.concurrent.atomic.AtomicReference<String?>(null)
             var snaps = -1
-            val limite = System.currentTimeMillis() + 30_000
+            val limite = System.currentTimeMillis() + 60_000
             while (System.currentTimeMillis() < limite && snaps < 1) {
                 sc.onActivity { a ->
                     a.web.evaluateJavascript(
-                        "(function(){try{var s=JSON.parse(localStorage.getItem('caleb.v1')||'null');return s?String(s.snapshots.length):'0'}catch(e){return '-9'}})()"
+                        "(function(){try{var s=JSON.parse(localStorage.getItem('caleb.v1')||'null');return s?String(s.snapshots.length):'0'}catch(e){return 'ERR:'+(e&&e.message)}})()"
                     ) { r -> crudo.set(r) }
                 }
                 Thread.sleep(1500)
                 snaps = crudo.get()?.trim('"')?.toIntOrNull() ?: -1
             }
             assertTrue("la página no guardó la foto (snapshots=$snaps, crudo=${crudo.get()})", snaps >= 1)
-            val bit = Buzon.bitacora(ctx.filesDir)
-            assertTrue("la bitácora muestra la foto guardada:\n$bit", bit.contains("foto guardada y verificada"))
-            assertTrue("la bitácora muestra el acuse:\n$bit", bit.contains("acuse de la lectura $id: aceptado"))
         }
     }
 }
