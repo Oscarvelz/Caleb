@@ -173,7 +173,7 @@ private const val READER_JS = """
         const r = await fetch(url, {credentials:'include', headers:H});
         if (!r.ok) throw new Error('HTTP ' + r.status + ' leyendo tu lista');
         const j = await r.json();
-        (j.users || []).forEach(u => out.push({username: u.username, full_name: u.full_name || ''}));
+        (j.users || []).forEach(u => out.push({username: u.username, full_name: u.full_name || '', pic: u.profile_pic_url || ''}));
         if (!j.next_max_id) break;
         maxId = j.next_max_id;
         await new Promise(res => setTimeout(res, 1100));

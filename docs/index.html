@@ -37,7 +37,8 @@
   .ghost{background:transparent; color:var(--muted); border:1px solid var(--line)}
   .person{display:flex; align-items:center; gap:12px; padding:10px 2px; border-bottom:1px solid var(--line)}
   .person:last-child{border-bottom:0}
-  .avatar{width:40px; height:40px; border-radius:50%; background:var(--tint); border:1px solid var(--tint-border); color:var(--brass); display:flex; align-items:center; justify-content:center; font-weight:700; flex:none}
+  .avatar{width:40px; height:40px; border-radius:50%; background:var(--tint); border:1px solid var(--tint-border); color:var(--brass); display:flex; align-items:center; justify-content:center; font-weight:700; flex:none; position:relative; overflow:hidden}
+  .avatar img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover}
   .person .u{font-weight:600} .person .n{color:var(--muted); font-size:13px}
   a.person{text-decoration:none; color:inherit}
   .seg{display:flex; gap:0; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:4px; margin-bottom:12px; box-shadow:var(--shadow)}
@@ -166,14 +167,14 @@ function addSnapshot(username, followers, following, source, extras){
   (followers||[]).forEach(function(u){
     var name=(typeof u==="string"?u:(u.username||"")).trim().toLowerCase();
     if(!name||clean[name]) return; clean[name]=1;
-    list.push({username:name, full_name:(u.full_name||u.fullName||""), ts:(u.ts||null)});
+    list.push({username:name, full_name:(u.full_name||u.fullName||""), ts:(u.ts||null), pic:(u.pic||"")});
   });
   var fol=null;
   if(following){
     var seen={}, fl=[];
     following.forEach(function(u){
       var name=(typeof u==="string"?u:(u.username||"")).trim().toLowerCase();
-      if(!name||seen[name]) return; seen[name]=1; fl.push({username:name, full_name:(u.full_name||u.fullName||"")});
+      if(!name||seen[name]) return; seen[name]=1; fl.push({username:name, full_name:(u.full_name||u.fullName||""), pic:(u.pic||"")});
     });
     fol=fl;
   }
@@ -195,6 +196,7 @@ function addSnapshot(username, followers, following, source, extras){
       if(!p.here){ p.here=true; p.gained++; p.gone=false; p.events.push({t:"g", at:nowIso}); }
     }
     if(u.full_name && !p.fullName) p.fullName=u.full_name;
+    if(u.pic) p.pic=u.pic;
     if(p.events.length>12) p.events=p.events.slice(-12);
   });
   if(prev) prev.followers.forEach(function(u){
@@ -212,8 +214,13 @@ function addSnapshot(username, followers, following, source, extras){
 
 function personRow(u, note){
   var initial=(u.username||"?").charAt(0).toUpperCase();
-  var full = u.full_name || (state.people[u.username]||{}).fullName || "";
-  return '<a class="person" href="https://www.instagram.com/'+encodeURIComponent(u.username)+'/" target="_blank" rel="noopener"><div class="avatar">'+initial+'</div><div><div class="u">'+escapeHtml(u.username)+'</div>'+(full?'<div class="n">'+escapeHtml(full)+'</div>':"")+(note?'<div class="n">'+escapeHtml(note)+'</div>':"")+'</div></a>';
+  var rec = state.people[u.username]||{};
+  var full = u.full_name || rec.fullName || "";
+  var pic = u.pic || rec.pic || "";
+  var avatar = pic
+    ? '<div class="avatar"><span>'+initial+'</span><img src="'+escapeHtml(pic)+'" alt="" loading="lazy" onerror="this.remove()"></div>'
+    : '<div class="avatar">'+initial+'</div>';
+  return '<a class="person" href="https://www.instagram.com/'+encodeURIComponent(u.username)+'/" target="_blank" rel="noopener">'+avatar+'<div><div class="u">'+escapeHtml(u.username)+'</div>'+(full?'<div class="n">'+escapeHtml(full)+'</div>':"")+(note?'<div class="n">'+escapeHtml(note)+'</div>':"")+'</div></a>';
 }
 function fmtDate(iso){ try { return new Date(iso).toLocaleDateString(); } catch(e){ return ""; } }
 function sinceNote(u, isFirst){
